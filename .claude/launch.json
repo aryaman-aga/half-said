@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "fake-sarvam", "runtimeExecutable": "node", "runtimeArgs": ["test/fake-sarvam.js"], "port": 9998 },
+    {
+      "name": "half-said-with-fake-sarvam",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["SARVAM_API_KEY=fake", "SARVAM_BASE=http://127.0.0.1:9998", "PORT=3001", "MAX_TALKS_PER_VISITOR=500", "MAX_TALKS_PER_DAY=500", "MAX_FORMS_PER_VISITOR=500", "MAX_FORMS_PER_DAY=500", "node", "--watch", "server/index.js"],
+      "port": 3001
+    },
+    { "name": "half-said", "runtimeExecutable": "npm", "runtimeArgs": ["start"], "port": 3001 }
+  ]
+}

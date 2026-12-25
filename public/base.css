@@ -1,0 +1,63 @@
+/* Colours, type, buttons and the papers, shared by the front page and the desk. */
+/* Shown until the web fonts arrive, at their width, so lines do not break again and move the page. */
+@font-face { font-family: "Stand-in"; src: local("Arial"), local("Roboto"); size-adjust: 93%; }
+@font-face { font-family: "Stand-in narrow"; src: local("Arial Bold"), local("Arial"), local("Roboto"); size-adjust: 68%; }
+:root {
+  --mat: #1f5a4a;
+  --mat-deep: #174538;
+  --on-mat: #eef5ee;
+  --paper: #fbfcf8;
+  --paper-line: #c9cfcb;
+  --letter: #cfe2ee;
+  --letter-line: #6d93b0;
+  --slip: #f7e9a6;
+  --slip-line: #a08a33;
+  --print: #22262b;
+  --pencil: #565c64;
+  --ink: #1b3a9e;
+  --stamp: #7b2d8e;
+  --red: #b5231a;
+  --print-face: "Anek Devanagari", "Stand-in", "Noto Sans Devanagari", system-ui, sans-serif;
+  --hand-face: "Kalam", "Stand-in", cursive;
+  /* Every size of type. Only the front page's headings and the calendar's big number are larger. */
+  --small: .9rem;
+  --body: 1.0625rem;
+  --large: 1.25rem;
+  --title: 1.5rem;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { color-scheme: light; }
+body { margin: 0; background: var(--mat); color: var(--print); font: 400 var(--body)/1.45 var(--print-face); }
+h1, h2, h3, h4, p, ul, ol { margin: 0; padding: 0; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.15; }
+p, li { text-wrap: pretty; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--ring, #ffb300); outline-offset: 2px; }
+.hand { font-family: var(--hand-face); }
+.small { font-size: var(--small); }
+.brand { font-size: var(--title); font-weight: 700; font-stretch: 85%; color: inherit; text-decoration: none; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 1rem; top: 1rem; z-index: 9; background: var(--paper); padding: .5rem 1rem; }
+
+/* buttons */
+button, .button { display: inline-flex; align-items: center; justify-content: center; gap: .6rem; min-height: 2.75rem; padding: .5rem 1.1rem .3rem; border: 0; border-radius: 4px; background: var(--ink); color: #fff; font-weight: 600; text-decoration: none; cursor: pointer; touch-action: manipulation; }
+button:hover, .button:hover { background: #142c7c; }
+button:disabled { background: #d8dcd9; color: #565c64; cursor: default; }
+.quiet { background: none; color: var(--ink); box-shadow: inset 0 0 0 1.5px currentColor; }
+.quiet:hover { background: #1b3a9e14; }
+.danger { color: var(--red); }
+.danger:hover { background: #b5231a14; }
+.on-mat { background: none; color: var(--on-mat); box-shadow: inset 0 0 0 1.5px currentColor; }
+.on-mat:hover { background: #ffffff1f; }
+.button input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.button:focus-within { outline: 3px solid var(--ring, #ffb300); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: .6rem; }
+
+/* the calendar leaf and the approval stamp */
+.leaf { background: var(--paper); color: var(--print); text-align: center; }
+.leaf b { display: block; padding: .2rem; background: var(--red); color: #fff; font-weight: 600; }
+.leaf strong { display: block; font-size: 3.6rem; font-weight: 700; font-stretch: 80%; line-height: 1.15; color: var(--red); }
+.leaf span { display: block; padding-bottom: .3rem; }
+.stamp { position: absolute; padding: 0 .7rem; border: 4px double var(--stamp); border-radius: 6px; color: var(--stamp); font-size: var(--title); font-weight: 700; line-height: 1.3; transform: rotate(-9deg); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f5a4a">
+<title>Half-Said: fill forms and write emails by talking</title>
+<meta name="description" content="Say what goes on the form and who should get it, in Hindi, English or both. Half-Said fills the form and writes the email while you are still speaking.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Devanagari:wdth,wght@75..125,400..700&family=Kalam:wght@400;700&display=swap">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="home.css">
+<script type="module" src="home.js"></script>
+</head>
+<body>
+<svg width="0" height="0" class="defs" aria-hidden="true"><symbol id="clip" viewBox="0 0 40 110"><path d="M30 28v54a11 11 0 0 1-22 0V20a8 8 0 0 1 16 0v56a4 4 0 0 1-8 0V30" fill="none" stroke="#3d464d" stroke-width="3.6" stroke-linecap="round"/><path d="M29 28v54a10 10 0 0 1-20 0V20" fill="none" stroke="#e4eaec" stroke-width="1" stroke-linecap="round"/></symbol></svg>
+<a class="skip" href="#main">Skip to the page</a>
+
+<header><a class="brand" href="./">Half-Said</a></header>
+
+<main id="main">
+  <section class="hero">
+    <div class="pitch">
+      <h1>Fill forms and write emails by talking</h1>
+      <p>They fill in while you are still speaking, in Hindi, English or both. You check and send everything yourself.</p>
+      <div class="row">
+        <a class="button paper-button" href="desk.html#form">Fill a form</a>
+        <a class="button on-mat" href="desk.html#email">Write an email</a>
+      </div>
+    </div>
+
+    <div class="strip">
+      <p class="hand" id="sentence" lang="hi-Latn">Aarav Sharma, class five, nahi, six. Papa ka naam Rakesh Sharma. Yeh form Ravi sir ko email kar do, no wait, Priya ma’am ko.</p>
+      <button type="button" class="on-mat" id="replay">Play again</button>
+    </div>
+
+    <div class="scene" id="scene" role="img" aria-label="A school form and an email filling in from one spoken sentence. Class five is corrected to six, and the email changes from Ravi sir to Priya ma'am.">
+      <div class="crop">
+        <img src="sample-form.svg" alt="" width="1400" height="1980">
+        <span class="answer at-name" data-at="2">Aarav Sharma</span>
+        <span class="answer at-class" data-at="4" data-until="6" data-off>5</span>
+        <span class="answer at-class" data-at="6">6</span>
+        <span class="answer at-father" data-at="11">Rakesh Sharma</span>
+      </div>
+      <div class="letter" data-at="17">
+        <svg class="clip"><use href="#clip"/></svg>
+        <p class="to"><span>To</span> <s class="hand" data-at="17" data-strike="22">Ravi sir</s> <b class="hand" data-at="22">Priya ma’am</b></p>
+        <p class="hand" data-at="25">Dear Priya ma’am,</p>
+        <p class="hand" data-at="26">The picnic form for Aarav Sharma is attached to this email.</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="story-title">
+    <h2 id="story-title">Fill the form, then email it</h2>
+    <div class="pair">
+      <article class="panel form-panel">
+        <h3>The form</h3>
+        <ol>
+          <li>
+            <div class="picture shot" aria-hidden="true"><div class="tilted"><img src="sample-form.svg" alt="" width="1400" height="1980" loading="lazy"><i></i><i></i><i></i><i></i></div></div>
+            <h4>Take a photo</h4>
+            <p>Use a blank form, one page long.</p>
+          </li>
+          <li>
+            <div class="picture crop close" aria-hidden="true">
+              <img src="sample-form.svg" alt="" width="1400" height="1980" loading="lazy">
+              <span class="answer at-name">Aarav Sharma</span>
+              <span class="answer at-class">6</span>
+            </div>
+            <h4>Say the answers</h4>
+            <p>You check how names are spelled, and sign by hand.</p>
+          </li>
+        </ol>
+        <a class="button quiet" href="desk.html#form">Fill a form</a>
+      </article>
+
+      <svg class="clip big" aria-hidden="true"><use href="#clip"/></svg>
+
+      <article class="panel mail-panel">
+        <h3>The email</h3>
+        <ol start="3">
+          <li>
+            <div class="picture" aria-hidden="true"><p class="to"><span>To</span> <s class="hand">Ravi sir</s> <b class="hand">Priya ma’am</b></p></div>
+            <h4>Say who gets it</h4>
+            <p>This works without a form too.</p>
+          </li>
+          <li>
+            <div class="picture" aria-hidden="true"><p class="hand">Regards,<br>Meera Sharma</p><p class="stamp">OK</p></div>
+            <h4>Check it and send</h4>
+            <p>It opens in your own mail app. You press Send there.</p>
+          </li>
+        </ol>
+        <a class="button quiet" href="desk.html#email">Write an email</a>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="more-title">
+    <h2 id="more-title">Lists, notes and dates</h2>
+    <div class="slips">
+      <article>
+        <p class="said hand" lang="hi-Latn">“do litre doodh, nahi, teen, aur paanch kilo atta, ek packet namak”</p>
+        <div class="slip">
+          <h3>Groceries</h3>
+          <ul class="hand">
+            <li>3 litre doodh</li>
+            <li>5 kilo atta</li>
+            <li>1 packet namak</li>
+          </ul>
+        </div>
+        <a class="button on-mat" href="desk.html#list">Make a list</a>
+      </article>
+      <article>
+        <p class="said hand" lang="hi-Latn">“um plumber ko subah, nahi, shaam ko bulana hai, matlab pipe leak ho raha hai”</p>
+        <div class="slip">
+          <h3>Plumber</h3>
+          <p class="hand" lang="hi-Latn">Plumber ko shaam ko bulana hai. Pipe leak ho raha hai.</p>
+        </div>
+        <a class="button on-mat" href="desk.html#note">Take a note</a>
+      </article>
+      <article>
+        <p class="said hand" lang="hi-Latn">“Friday ko picnic calendar mein daal do”</p>
+        <div class="leaf"><b>Friday</b><strong>25</strong><span class="hand">Picnic</span></div>
+        <a class="button on-mat" href="desk.html#date">Add a date</a>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="privacy-title">
+    <h2 id="privacy-title">Privacy</h2>
+    <ul class="facts">
+      <li>What you say and the blank form go to Sarvam to be read. The filled form stays in your browser.</li>
+      <li>You type Aadhaar, PAN and bank numbers yourself. They stay in your browser.</li>
+      <li>Lists and notes you save are kept in your browser only.</li>
+    </ul>
+  </section>
+</main>
+
+<footer><p>An independent entry for the Sarvam Year-End Hackathon, powered by Sarvam. The school and people shown are invented.</p></footer>
+</body>
+</html>

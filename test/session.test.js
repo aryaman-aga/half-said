@@ -1,0 +1,450 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSarvam } from '../server/sarvam.js';
+import { Budget, Session } from '../server/session.js';
+import { startFake } from './fake-sarvam.js';
+
+const TIMES = { gap: 10, idle: 15, hold: 60, ask: 40, read: 400, vad: 0 };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const newWords = (prompt) => prompt.split('NEW WORDS:\n').at(-1);
+
+async function setup(t, options = {}, more = {}) {
+  const fake = await startFake(options);
+  const sent = [];
+  const session = new Session({
+    sarvam: createSarvam({ key: 'k', base: fake.base, pollMs: 2 }),
+    send: (m) => sent.push(structuredClone(m)),
+    sendAudio: () => {},
+    budget: new Budget({ read: 500, draft: 500 }),
+    times: TIMES,
+    ...more,
+  });
+  t.after(() => { session.close(); fake.close(); });
+  session.talk({ today: '2026-12-24', language: 'hi-IN', typed: true });
+  const papers = () => sent.findLast((m) => m.type === 'desk')?.papers ?? {};
+  const value = (id, blank) => papers()[id]?.blanks[blank]?.value;
+  const until = async (check, what = 'it') => {
+    for (let i = 0; i < 200; i++) { if (check()) return; await wait(5); }
+    assert.fail(`${what} never happened. Desk: ${JSON.stringify(papers())}`);
+  };
+  const reads = () => fake.requests.filter((r) => r.kind === 'read');
+  return { fake, session, sent, papers, value, until, reads };
+}
+const FORM = { plain: 'data:image/jpeg;base64,AAAA', marked: 'data:image/jpeg;base64,BBBB', blanks: [{ n: 1, type: 'box' }, { n: 2, type: 'box' }, { n: 3, type: 'line' }] };
+const names = () => '1 | Name of student | name | Latin | yes | What is the name?\n2 | Class | text | Latin | no | Which class?\n3 | Signature | sign | Latin | no | -';
+
+test('a paper appears while the person is still talking', async (t) => {
+  const { session, value, papers, until } = await setup(t);
+  session.typing('email Ravi about the fees');
+  await until(() => value('mail1', 'to') === 'Ravi');
+  assert.notEqual(papers().mail1.blanks.to.stage, 'ink');
+  session.say('email Ravi about the fees.');
+  await until(() => papers().mail1.blanks.to.stage === 'ink');
+});
+
+test('"Ravi, no wait, Priya" ends as one email, to Priya', async (t) => {
+  const { session, value, papers, until } = await setup(t);
+  session.typing('email Ravi about fees');
+  await until(() => value('mail1', 'to') === 'Ravi');
+  session.typing('email Ravi about fees, no wait, Priya');
+  await until(() => value('mail1', 'to') === 'Priya');
+  assert.equal(papers().mail1.blanks.to.was, 'Ravi');
+  assert.deepEqual(Object.keys(papers()), ['mail1']);
+});
+
+test('a correction after a pause changes the same paper', async (t) => {
+  const { session, value, papers, until } = await setup(t);
+  session.say('email Ravi about fees.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  session.say('no wait, Priya');
+  await until(() => value('mail1', 'to') === 'Priya');
+  assert.deepEqual(Object.keys(papers()), ['mail1']);
+  assert.equal(value('mail1', 'about'), 'fees');
+});
+
+test('words after a pause are read with the earlier ones as background only', async (t) => {
+  const { session, papers, until, reads } = await setup(t);
+  session.say('email Ravi about fees.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  session.say('Friday ko picnic');
+  await until(() => papers().event1);
+  assert.equal(newWords(reads().at(-1).prompt), 'Friday ko picnic');
+  assert.match(reads().at(-1).prompt, /SAID BEFORE, already dealt with:\nemail Ravi about fees\./);
+});
+
+test('a slow old reading never overwrites a newer one', async (t) => {
+  let n = 0;
+  const { session, value, papers, until } = await setup(t, { delay: { read: () => (n++ === 0 ? 150 : 0) } });
+  session.typing('email Ravi about fees');
+  await wait(30);
+  session.say('email Priya about fees.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  await wait(200);
+  assert.equal(value('mail1', 'to'), 'Priya');
+});
+
+test('when the last reading fails twice, the desk keeps what it had and says so', async (t) => {
+  const { fake, session, sent, value, papers, until } = await setup(t);
+  session.typing('email Ravi about fees');
+  await until(() => value('mail1', 'to') === 'Ravi');
+  await wait(40);
+  fake.fail.read = [500, 500];
+  session.say('email Ravi about fees.');
+  await until(() => sent.some((m) => m.type === 'trouble'));
+  assert.equal(papers().mail1.blanks.to.stage, 'ink');
+  session.say('no wait, Priya');
+  await until(() => value('mail1', 'to') === 'Priya');
+});
+
+test('one failure at the pause is retried without a word', async (t) => {
+  const { session, sent, papers, until } = await setup(t, { fail: { read: [503] } });
+  session.say('email Ravi about fees.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  assert.ok(!sent.some((m) => m.type === 'trouble'));
+});
+
+test('Sarvam going quiet does not freeze the desk', async (t) => {
+  let n = 0;
+  const { session, papers, until } = await setup(t, { delay: { read: () => (n++ === 0 ? 400 : 0) } }, { times: { ...TIMES, read: 60 } });
+  session.say('email Ravi about fees.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+});
+
+test('a long number never reaches a model, and comes back on the desk', async (t) => {
+  const { fake, session, value, until, papers } = await setup(t, { names: () => '1 | Phone | number | Latin | no | What is the phone number?' });
+  session.form({ ...FORM, blanks: [{ n: 1, type: 'comb', cells: 10 }] });
+  await until(() => papers().form);
+  session.typing('phone number 98765 43');
+  await wait(60);
+  session.say('phone number 98765 43210');
+  await until(() => value('form', '1') === '9876543210');
+  assert.ok(!fake.requests.some((r) => /98765|43210/.test(JSON.stringify(r.body))));
+});
+
+test('a number split by a pause is joined before anything reads it', async (t) => {
+  const { fake, session, value, until, papers } = await setup(t, { names: () => '1 | Aadhaar | id | Latin | no | -' });
+  session.form({ ...FORM, blanks: [{ n: 1, type: 'comb', cells: 12 }] });
+  await until(() => papers().form);
+  session.say('aadhaar 1234');
+  await wait(20);
+  session.say('5678 9012');
+  await until(() => value('form', '1') === '123456789012');
+  assert.ok(!fake.requests.some((r) => /1234|5678|9012/.test(JSON.stringify(r.body))));
+});
+
+test('the email body is drafted once the topic holds, and again only when it changes', async (t) => {
+  const { fake, session, sent, value, until } = await setup(t);
+  const drafts = () => fake.requests.filter((r) => r.kind === 'draft');
+  session.typing('email Ravi about fees, ');
+  await until(() => value('mail1', 'about') === 'fees');
+  session.typing('email Ravi about fees, and I was also ');
+  await until(() => drafts().length === 1);
+  await until(() => sent.some((m) => m.type === 'draft' && m.done));
+  assert.match(sent.findLast((m) => m.type === 'draft').text, /Dear \{name\}/);
+  session.say('email Ravi about fees, no wait, Priya');
+  await until(() => value('mail1', 'to') === 'Priya');
+  await wait(60);
+  assert.equal(drafts().length, 1, 'a new recipient must not redraft');
+  session.say('email about the picnic money');
+  await until(() => drafts().length === 2);
+});
+
+test('a draft that fails says so, and can be asked for again', async (t) => {
+  const { session, sent, until } = await setup(t, { fail: { draft: [500, 500] } });
+  session.say('email Ravi about fees.');
+  await until(() => sent.some((m) => m.type === 'draft' && m.failed));
+  session.redraft('mail1');
+  await until(() => sent.some((m) => m.type === 'draft' && m.done));
+});
+
+test('what was said before the form was ready fills it afterwards', async (t) => {
+  const { session, value, papers, until } = await setup(t, { names, delay: { names: 60 } });
+  session.form(FORM);
+  session.say('Aarav Sharma class five nahi six.');
+  await until(() => papers().form);
+  await until(() => value('form', '2') === '6' && value('form', '1') === 'Aarav Sharma');
+});
+
+test('a form that cannot be named says so, and the desk goes on', async (t) => {
+  const { session, sent, value, until } = await setup(t, { fail: { names: 500 } });
+  session.form(FORM);
+  await until(() => sent.some((m) => m.type === 'form' && m.state === 'failed'));
+  session.say('email Ravi about fees.');
+  await until(() => value('mail1', 'to') === 'Ravi');
+});
+
+test('the form still gets names when the print cannot be read', async (t) => {
+  const { session, papers, until } = await setup(t, { names, fail: { parse: 500 } });
+  session.form(FORM);
+  await until(() => papers().form?.fields.length === 3);
+});
+
+test('names Clef doubts are flagged', async (t) => {
+  const { session, papers, until } = await setup(t, { names, noul: (id) => (id === 'b2' ? 0.2 : 0.9) });
+  session.form(FORM);
+  await until(() => papers().form?.fields.find((f) => f.n === 2).doubt);
+  assert.ok(!papers().form.fields.find((f) => f.n === 1).doubt);
+});
+
+test('a blank typed by hand is left alone, even on a paper still in pencil', async (t) => {
+  const { session, value, papers, until } = await setup(t);
+  session.typing('email Ravi about fees');
+  await until(() => value('mail1', 'to') === 'Ravi');
+  session.hand('mail1', 'to');
+  session.say('email Ravi about fees, no wait, Priya');
+  await until(() => papers().mail1.blanks.about?.stage === 'ink');
+  assert.equal(value('mail1', 'to'), 'Ravi');
+});
+
+test('an approved paper stays as it was until it is unlocked', async (t) => {
+  const { session, value, papers, until } = await setup(t);
+  session.say('email Ravi about fees.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  session.lock('mail1', true);
+  session.say('no wait, Priya');
+  await wait(80);
+  assert.equal(value('mail1', 'to'), 'Ravi');
+  session.lock('mail1', false);
+  session.say('no wait, Priya');
+  await until(() => value('mail1', 'to') === 'Priya');
+});
+
+test('how early the work began is measured, and left off when it was not early', async (t) => {
+  const { session, sent, papers, until } = await setup(t);
+  const early = () => sent.findLast((m) => m.type === 'desk').early;
+  session.typing('email Ravi about fees');
+  await until(() => papers().mail1);
+  await wait(250);
+  session.say('email Ravi about fees and that is all.');
+  await until(() => papers().mail1.blanks.to.stage === 'ink');
+  assert.ok(early().mail1 >= 0.2 && early().mail1 < 1, `was ${early().mail1}`);
+  session.say('Friday ko picnic');
+  await until(() => papers().event1?.blanks.what.stage === 'ink');
+  assert.equal(early().event1, undefined);
+});
+
+test('readings stop at the budget and pick up again', async (t) => {
+  let clock = 0;
+  const budget = new Budget({ read: 2, draft: 5 }, () => clock);
+  const { session, reads, value, until } = await setup(t, {}, { budget, times: { ...TIMES, retry: 10 } });
+  session.typing('email Ravi about');
+  await until(() => reads().length === 1);
+  session.typing('email Ravi about fees and a lot');
+  await until(() => reads().length === 2);
+  session.say('email Priya about fees.');
+  await wait(80);
+  assert.equal(reads().length, 2);
+  clock = 61_000;
+  await until(() => value('mail1', 'to') === 'Priya');
+});
+
+test('sound goes to Saaras, and stopping settles the last words', async (t) => {
+  const { fake, session, sent, value, until } = await setup(t, { onEnd: (l) => l.ws.send(JSON.stringify({ event: 'transcript.final', text: 'email Priya about fees.' })) });
+  await session.stop();
+  session.talk({ today: '2026-12-24', language: 'hi-IN' });
+  await until(() => fake.listeners.length === 1);
+  session.audio(Buffer.alloc(3200));
+  await wait(20);
+  fake.partial('email Priya');
+  await until(() => sent.some((m) => m.type === 'words' && m.text === 'email Priya'));
+  await session.stop();
+  await until(() => value('mail1', 'to') === 'Priya');
+  assert.equal(sent.filter((m) => m.type === 'stopped').length, 2);
+});
+
+test('after a quiet moment it asks for the next empty blank, once, and reads the reply as its answer', async (t) => {
+  const { fake, session, sent, value, papers, until, reads } = await setup(t, { names });
+  await session.stop();
+  session.talk({ today: '2026-12-24', language: 'hi-IN' });
+  await until(() => fake.listeners.length === 1);
+  await wait(20);
+  session.form(FORM);
+  await until(() => papers().form);
+  fake.final('Aarav Sharma');
+  await until(() => sent.some((m) => m.type === 'ask'));
+  assert.deepEqual(sent.filter((m) => m.type === 'ask').map((m) => m.n), [2]);
+  fake.final('class six');
+  await until(() => value('form', '2') === '6');
+  assert.ok(reads().some((r) => /QUESTION JUST ASKED:\nWhich class\?/.test(r.prompt)));
+  await wait(120);
+  assert.equal(sent.filter((m) => m.type === 'ask').length, 1);
+});
+
+test('a blank named by hand still gets its safety rules from its name', async (t) => {
+  const { session, papers, until } = await setup(t, { names });
+  session.form(FORM);
+  await until(() => papers().form);
+  const kind = (n) => papers().form.fields.find((f) => f.n === n)?.kind;
+  session.field(2, "Guardian's name");
+  session.field(4, 'पिता का नाम');
+  session.field(5, 'Aadhaar number');
+  session.field(6, 'Signature of guardian');
+  session.field(7, 'Village');
+  assert.deepEqual([2, 4, 5, 6, 7].map(kind), ['name', 'name', 'id', 'sign', 'text']);
+});
+
+test('saying a doubted name is right only clears the doubt', async (t) => {
+  const { session, papers, until } = await setup(t, { names, noul: () => 0.1 });
+  session.form(FORM);
+  await until(() => papers().form?.fields[0].doubt);
+  session.field(1, 'Name of student');
+  assert.deepEqual(papers().form.fields[0], { n: 1, label: 'Name of student', kind: 'name', letters: 'Latin', required: true, ask: 'What is the name?' });
+});
+
+test('when a second form is sent, the first one arriving late is ignored', async (t) => {
+  let n = 0;
+  const { session, papers, until } = await setup(t, { delay: { names: () => (n++ === 0 ? 120 : 0) } });
+  session.form(FORM);
+  await wait(30);
+  session.form({ ...FORM, blanks: [{ n: 9, type: 'box' }] });
+  await until(() => papers().form);
+  await wait(150);
+  assert.deepEqual(papers().form.fields.map((f) => f.n), [9]);
+});
+
+test('a shopping list writes itself, and "nahi" fixes the amount', async (t) => {
+  const { session, value, papers, until } = await setup(t);
+  session.typing('grocery list, do litre doodh');
+  await until(() => value('note1', '1') === '2 litre doodh');
+  session.say('grocery list, do litre doodh, nahi, teen, aur paanch kilo atta.');
+  await until(() => papers().note1.blanks['1'].stage === 'ink');
+  assert.equal(value('note1', '1'), '3 litre doodh');
+  assert.equal(value('note1', '2'), '5 kilo atta');
+  assert.equal(value('note1', 'as'), 'list');
+  assert.deepEqual(Object.keys(papers()), ['note1']);
+});
+
+test('a finished number does not swallow the date said after it', async (t) => {
+  const { session, papers, until, reads } = await setup(t);
+  session.say('email Ravi about 9876543210.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  session.say('25 tareekh ko picnic');
+  await until(() => reads().some((r) => newWords(r.prompt) === '25 tareekh ko picnic'));
+});
+
+test('a number at the end of a sentence is not joined to one said much later, or to a day after a year', async (t) => {
+  const { session, papers, until, reads } = await setup(t, {}, { times: { ...TIMES, carry: 100 } });
+  session.say('email Ravi about room 4021.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  await wait(120);
+  session.say('25 log aayenge');
+  await until(() => reads().some((r) => newWords(r.prompt) === '25 log aayenge'));
+  session.say('janm 2014');
+  await until(() => reads().some((r) => newWords(r.prompt) === 'janm 2014'));
+  await wait(20);
+  session.say('25 tareekh');
+  await until(() => reads().some((r) => newWords(r.prompt) === '25 tareekh'));
+});
+
+test('a number said two digits at a time, with long pauses, is hidden as soon as it is clearly one', async (t) => {
+  const { session, until, reads } = await setup(t);
+  for (const pair of ['number 98', '76', '54', '32', '10']) {
+    const before = reads().length;
+    session.say(pair);
+    await until(() => reads().length > before);
+    await wait(15);
+  }
+  assert.match(newWords(reads().at(-1).prompt), /^NUM\d$/);
+});
+
+test('taking the form off the desk takes its answers with it', async (t) => {
+  const { session, value, papers, until } = await setup(t, { names });
+  session.form(FORM);
+  await until(() => papers().form);
+  session.say('Aarav Sharma class six.');
+  await until(() => value('form', '1') === 'Aarav Sharma');
+  session.clearForm();
+  assert.equal(papers().form, undefined);
+});
+
+test('a new photo never shows the old form\'s answers, even when it cannot be read', async (t) => {
+  let n = 0;
+  const { fake, session, sent, value, papers, until } = await setup(t, { names: (p) => (n++ === 0 ? names(p) : '') });
+  session.form(FORM);
+  await until(() => papers().form);
+  session.say('Aarav Sharma class six.');
+  await until(() => value('form', '1') === 'Aarav Sharma');
+  fake.delay.names = 60;
+  session.form(FORM);
+  session.say('Rohan class seven.');
+  await until(() => sent.some((m) => m.type === 'form' && m.state === 'failed'));
+  assert.equal(papers().form, undefined);
+});
+
+test('words being read at the very moment the form arrives still reach it', async (t) => {
+  let slow = 0;
+  const { session, value, papers, until } = await setup(t, { names, delay: { names: 20, read: () => slow } });
+  session.form(FORM);
+  slow = 80;
+  session.say('Aarav Sharma class five nahi six.');
+  await until(() => papers().form);
+  slow = 0;
+  await until(() => value('form', '1') === 'Aarav Sharma' && value('form', '2') === '6');
+});
+
+test('a person\'s blank named by hand is still checked for spelling, and a designation can be filled', async (t) => {
+  const { session, papers, until } = await setup(t, { names });
+  session.form(FORM);
+  await until(() => papers().form);
+  const kind = (n) => papers().form.fields.find((f) => f.n === n)?.kind;
+  session.field(1, 'Pupil');
+  session.field(4, 'Father');
+  session.field(5, 'Father / Guardian');
+  session.field(6, 'पिता');
+  session.field(7, 'Designation');
+  session.field(8, 'Father\'s phone');
+  assert.deepEqual([1, 4, 5, 6, 7, 8].map(kind), ['name', 'name', 'name', 'name', 'text', 'text']);
+});
+
+test('safety kinds do not depend on the model noticing them', async (t) => {
+  const { session, papers, until } = await setup(t, { names: () => '1 | Father\'s name | text | Latin | no | -\n2 | Aadhaar number | number | Latin | no | -\n3 | Signature | text | Latin | no | -' });
+  session.form(FORM);
+  await until(() => papers().form);
+  assert.deepEqual(papers().form.fields.map((f) => f.kind), ['name', 'id', 'sign']);
+});
+
+test('while a letter is being written again, the old text is not offered as finished', async (t) => {
+  const { fake, session, sent, papers, until } = await setup(t);
+  session.say('email Ravi about fees.');
+  await until(() => sent.some((m) => m.type === 'draft' && m.done));
+  fake.delay.draft = 60;
+  const from = sent.length;
+  session.say('email about the holiday');
+  await until(() => papers().mail1.blanks.about.value === 'the holiday' && papers().mail1.blanks.about.stage === 'ink');
+  await wait(10);
+  assert.deepEqual(sent.slice(from).filter((m) => m.type === 'draft'), [{ type: 'draft', id: 'mail1', again: true }]);
+});
+
+test('nothing more is written on a letter once it is approved', async (t) => {
+  const { fake, session, sent, until } = await setup(t, { delay: { draft: 60 } });
+  session.say('email Ravi about fees.');
+  await until(() => fake.requests.some((r) => r.kind === 'draft'));
+  session.lock('mail1', true);
+  await wait(100);
+  assert.ok(!sent.some((m) => m.type === 'draft' && m.text));
+  session.lock('mail1', false);
+  await until(() => sent.some((m) => m.type === 'draft' && m.done));
+});
+
+test('when Sarvam says it is too busy, the words wait instead of being lost', async (t) => {
+  const { session, sent, value, papers, until } = await setup(t, { fail: { read: [429, 429, 429] } });
+  session.say('email Ravi about fees.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  assert.equal(value('mail1', 'to'), 'Ravi');
+  assert.ok(!sent.some((m) => m.type === 'trouble'));
+});
+
+test('a second form starts empty, instead of getting what was said for the first', async (t) => {
+  const { session, value, papers, until } = await setup(t, { names });
+  session.form(FORM);
+  await until(() => papers().form);
+  session.say('Aarav Sharma class six.');
+  await until(() => papers().form.blanks['1']?.stage === 'ink');
+  session.clearForm();
+  session.say('Rohan Verma.');
+  await wait(60);
+  session.form(FORM);
+  await until(() => value('form', '1') === 'Rohan Verma');
+  await wait(60);
+  assert.equal(value('form', '2'), undefined);
+});

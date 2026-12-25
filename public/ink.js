@@ -1,0 +1,75 @@
+// Draws the answers on the page picture. The same drawing is used on screen and in the PDF.
+
+const HAND = '"Kalam", "Comic Sans MS", cursive';
+const COLOURS = { pencil: '#6a6f76', firm: '#4a4f57', ink: '#1b3a9e' };
+const LEADING = 1.25;
+const NOT = /^(?:no|nahi|nahin|nhi|not|false|नहीं|नही|ना)?$/i;
+
+export const isTicked = (value) => !NOT.test(value.trim());
+
+/** One letter for each small square, or null when there are more letters than squares. */
+export function combLetters(text, cells) {
+  const letters = (s) => [...new Intl.Segmenter('hi', { granularity: 'grapheme' }).segment(s)].map((g) => g.segment);
+  const whole = letters(text.trim());
+  if (whole.length <= cells && !/\d[/\-.\s]\d/.test(text)) return whole;
+  const packed = letters(text.replace(/[^\p{L}\p{M}\p{N}]/gu, ''));
+  return packed.length <= cells ? packed : null;
+}
+
+/** The largest size, in one line or several, at which the text stays inside w by h. `measure(text, size)` gives a width. */
+export function fit(measure, text, w, h, share = 0.65) {
+  const wrap = (size) => {
+    if (h < 56) return [text]; // about 8 mm: people squeeze one line in, they do not start a second
+    const lines = [''];
+    for (const word of text.split(/\s+/)) {
+      const longer = lines.at(-1) ? `${lines.at(-1)} ${word}` : word;
+      if (measure(longer, size) <= w || !lines.at(-1)) lines[lines.length - 1] = longer;
+      else lines.push(word);
+    }
+    return lines;
+  };
+  const most = Math.round(Math.min(h * share, 34));
+  for (let size = most; size > 7; size--) {
+    const lines = wrap(size);
+    if (lines.length * size * LEADING <= Math.max(h, size * LEADING) && lines.every((l) => measure(l, size) <= w)) return { size, lines };
+  }
+  return { size: Math.max(5, Math.min(most, w / measure(text, 1))), lines: [text] }; // tiny, but nothing is ever cut off
+}
+
+/** `answers` maps a blank's number to { value, stage }. */
+export function drawAnswers(context, blanks, answers) {
+  context.save();
+  context.textBaseline = 'middle';
+  const font = (size) => `${size}px ${HAND}`;
+  const measure = (text, size) => { context.font = font(size); return context.measureText(text).width; };
+  for (const { n, x, y, w, h, type, cells } of blanks) {
+    const { value, stage = 'ink' } = answers[n] ?? {};
+    if (!value) continue;
+    context.fillStyle = context.strokeStyle = COLOURS[stage];
+    if (type === 'tick') {
+      if (!isTicked(value)) continue;
+      context.lineWidth = Math.max(2, h * 0.13);
+      context.lineCap = context.lineJoin = 'round';
+      context.beginPath();
+      context.moveTo(x + w * 0.2, y + h * 0.55);
+      context.lineTo(x + w * 0.42, y + h * 0.8);
+      context.lineTo(x + w * 0.95, y + h * 0.05);
+      context.stroke();
+      continue;
+    }
+    const letters = type === 'comb' && combLetters(value, cells);
+    if (letters) {
+      context.textAlign = 'center';
+      context.font = font(Math.round(Math.min(h * 0.75, (w / cells) * 1.1)));
+      letters.forEach((letter, i) => context.fillText(letter, x + (w / cells) * (i + 0.5), y + h * 0.54));
+      continue;
+    }
+    context.textAlign = 'left';
+    const pad = type === 'line' ? 4 : Math.min(10, w * 0.04);
+    const { size, lines } = fit(measure, value, w - 2 * pad, h, type === 'line' ? 0.9 : 0.65); // above a line there is room to spare
+    context.font = font(size);
+    const top = type === 'line' && lines.length === 1 ? y + h - size * 0.5 : y + (h - (lines.length - 1) * size * LEADING) / 2 + size * 0.06;
+    lines.forEach((line, i) => context.fillText(line, x + pad, top + i * size * LEADING));
+  }
+  context.restore();
+}

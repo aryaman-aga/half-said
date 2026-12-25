@@ -1,0 +1,196 @@
+// Serves the page and joins each browser to its own desk. One person talks at a time.
+import { createServer } from 'node:http';
+import { readdirSync, readFileSync } from 'node:fs';
+import { extname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { createSarvam } from './sarvam.js';
+import { Budget, Session } from './session.js';
+
+const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const HEADERS = {
+  'content-security-policy': "default-src 'self'; connect-src 'self' ws: wss:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; frame-ancestors 'none'",
+  'permissions-policy': 'microphone=(self), camera=(self)',
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+  'cache-control': 'no-cache',
+};
+const LIMITS = { talksPerVisitor: 15, talksPerDay: 150, formsPerVisitor: 8, formsPerDay: 80, trustProxy: false };
+const PER_MINUTE = { read: 45, draft: 10 }; // Sarvam 105B allows 60 a minute for the whole account
+const AUDIO_BYTES_PER_MS = 32; // 16 kHz, 16-bit, mono
+const AUDIO_HEAD_START_MS = 5_000;
+const MAX_MESSAGE = 6 * 1024 * 1024; // two photos of a page
+const MAX_TEXT = 2_000;
+const MAX_BLANKS = 90;
+const PING_MS = 25_000; // keeps hosting proxies from closing a quiet socket
+
+const PAPER = /^(?:form|(?:mail|event|note)\d{1,3})$/;
+const BLANK = /^(?:to|about|attach|language|body|subject|what|when|time|place|title|as|\d{1,3})$/;
+const LANGUAGES = ['hi-IN', 'en-IN'];
+const SHAPES = ['box', 'line', 'comb', 'tick'];
+const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+const isText = (s, most = MAX_TEXT) => typeof s === 'string' && s.length <= most;
+const isNumber = (n) => Number.isInteger(n) && n > 0 && n < 1000;
+const isPhoto = (s) => typeof s === 'string' && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(s); // "/9j/" is how every JPEG begins
+const isBlanks = (list) => Array.isArray(list) && list.length > 0 && list.length <= MAX_BLANKS && list.every((b) => isNumber(b?.n) && SHAPES.includes(b.type));
+
+export function createApp({ sarvam, limits: given = {} }) {
+  const limits = { ...LIMITS, ...given };
+  const budget = new Budget(PER_MINUTE);
+  const line = []; // everyone who wants to talk. The first one is talking
+  let day = '';
+  let used = { talk: new Map(), form: new Map() }; // visitor to count. In memory only, and forgotten every day
+
+  // Only names found in public/ can ever be served, so a crafted path has nothing to reach.
+  const files = new Set(readdirSync(PUBLIC, { withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith('.')).map((f) => f.name));
+  const http = createServer((req, res) => {
+    const name = req.url.split('?')[0].slice(1) || 'index.html';
+    const reply = (status, type, body) => {
+      res.writeHead(status, { ...HEADERS, 'content-type': type.startsWith('image/') ? type : `${type}; charset=utf-8` });
+      res.end(req.method === 'HEAD' ? undefined : body);
+    };
+    if (req.method !== 'GET' && req.method !== 'HEAD') return reply(405, 'text/plain', 'Not allowed');
+    if (!files.has(name)) return reply(404, 'text/plain', 'Not found');
+    reply(200, TYPES[extname(name)] ?? 'application/octet-stream', readFileSync(PUBLIC + name));
+  });
+
+  /** Counts one more talk or form, or says why not. */
+  function refusal(what, visitor) {
+    const now = new Date().toISOString().slice(0, 10);
+    if (now !== day) { day = now; used = { talk: new Map(), form: new Map() }; }
+    const counts = used[what];
+    const mine = counts.get(visitor) ?? 0;
+    const total = [...counts.values()].reduce((a, b) => a + b, 0);
+    if (mine >= limits[`${what}sPerVisitor`]) return `You have used all your ${what === 'talk' ? 'talks' : 'forms'} for today. Come back tomorrow.`;
+    if (total >= limits[`${what}sPerDay`]) return `Half-Said has used up its ${what === 'talk' ? 'talks' : 'forms'} for today. Come back tomorrow.`;
+    counts.set(visitor, mine + 1);
+    return null;
+  }
+
+  function leave(who) {
+    const at = line.indexOf(who);
+    if (at < 0) return;
+    line.splice(at, 1);
+    if (at === 0) line[0]?.begin();
+    line.forEach((other, i) => { if (i >= Math.max(1, at)) other.send({ type: 'queue', ahead: i }); });
+  }
+
+  const wss = new WebSocketServer({
+    server: http,
+    path: '/desk',
+    maxPayload: MAX_MESSAGE,
+    verifyClient: ({ origin, req }, done) => {
+      const ok = URL.canParse(origin ?? '') && new URL(origin).host === req.headers.host;
+      done(ok, 403);
+    },
+  });
+
+  wss.on('connection', (ws, req) => {
+    // shortcut: a visitor can fake this header. The daily limit still caps the spend.
+    const visitor = (limits.trustProxy && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
+    const send = (message) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
+    const session = new Session({ sarvam, send, budget, sendAudio: (pcm) => ws.send(pcm), onStop: () => { leave(me); if (isBack) queueUp(); } });
+    const most = AUDIO_HEAD_START_MS * AUDIO_BYTES_PER_MS;
+    let allowance = most;
+    let last = Date.now();
+    let wanted; // the talk this visitor asked for
+    let isBack = false; // asked again while the last words of the previous talk were still coming in
+    const me = {
+      send,
+      begin() {
+        const message = refusal('talk', visitor);
+        if (message) { send({ type: 'refused', what: 'talk', message }); return leave(me); }
+        send({ type: 'talking' });
+        session.talk(wanted);
+      },
+    };
+    function queueUp() {
+      isBack = false;
+      line.push(me);
+      if (line.length === 1) me.begin(); else send({ type: 'queue', ahead: line.length - 1 });
+    }
+
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) {
+        // Listening is billed by length, so take no more than real time.
+        const now = Date.now();
+        allowance = Math.min(most, allowance + (now - last) * AUDIO_BYTES_PER_MS);
+        last = now;
+        if (data.length > allowance) return;
+        allowance -= data.length;
+        return session.audio(data);
+      }
+      let m;
+      try { m = JSON.parse(data); } catch { return; }
+      const isPaper = typeof m?.id === 'string' && PAPER.test(m.id);
+      switch (m?.type) {
+        case 'talk': {
+          if (session.talking || !isDay(m.today) || !LANGUAGES.includes(m.language)) return;
+          wanted = { today: m.today, language: m.language, typed: m.typed === true };
+          if (!line.includes(me)) return queueUp();
+          isBack = line[0] === me;
+          return;
+        }
+        case 'stop': {
+          if (session.talking) return void session.stop();
+          if (isBack) isBack = false; else leave(me);
+          return;
+        }
+        case 'typing': return session.talking && isText(m.text) ? session.typing(m.text) : undefined;
+        case 'say': return session.talking && isText(m.text) ? session.say(m.text) : undefined;
+        case 'form': {
+          if (!isPhoto(m.plain) || !isPhoto(m.marked) || !isBlanks(m.blanks)) return;
+          const message = refusal('form', visitor);
+          if (message) return send({ type: 'refused', what: 'form', message });
+          return void session.form({ language: LANGUAGES.includes(m.language) ? m.language : undefined, plain: m.plain, marked: m.marked, blanks: m.blanks.map(({ n, type, cells }) => ({ n, type, cells: isNumber(cells) ? cells : 0 })) });
+        }
+        case 'clear': return session.clearForm();
+        case 'hand': return isPaper && typeof m.blank === 'string' && BLANK.test(m.blank) ? session.hand(m.id, m.blank) : undefined;
+        case 'lock': return isPaper ? session.lock(m.id, m.on === true) : undefined;
+        case 'aside': return isPaper ? session.setAside(m.id, m.on === true) : undefined;
+        case 'redraft': return isPaper ? session.redraft(m.id) : undefined;
+        case 'field': return isNumber(m.n) && isText(m.label, 80) && m.label.trim() ? session.field(m.n, m.label.trim()) : undefined;
+      }
+    });
+    ws.on('error', () => {}); // 'close' always follows
+    ws.on('close', () => { session.close(); leave(me); });
+    ws.alive = true;
+    ws.on('pong', () => { ws.alive = true; });
+  });
+
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!ws.alive) { ws.terminate(); continue; }
+      ws.alive = false;
+      ws.ping();
+    }
+  }, PING_MS);
+  http.on('close', () => clearInterval(heartbeat));
+  return http;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const key = process.env.SARVAM_API_KEY?.trim(); // hosts' settings pages often add a line break
+  const { SARVAM_BASE: base, PORT = 3001, TRUST_PROXY } = process.env;
+  if (!key) {
+    console.error('No Sarvam key. Copy .env.example to .env, put your key in it, then start again.');
+    process.exit(1);
+  }
+  const limit = (name, fallback) => {
+    const n = Number(process.env[name] || fallback);
+    if (!Number.isInteger(n) || n < 0) { console.error(`${name} must be a whole number.`); process.exit(1); }
+    return n;
+  };
+  const app = createApp({
+    sarvam: createSarvam({ key, base: base || undefined }),
+    limits: {
+      talksPerVisitor: limit('MAX_TALKS_PER_VISITOR', LIMITS.talksPerVisitor),
+      talksPerDay: limit('MAX_TALKS_PER_DAY', LIMITS.talksPerDay),
+      formsPerVisitor: limit('MAX_FORMS_PER_VISITOR', LIMITS.formsPerVisitor),
+      formsPerDay: limit('MAX_FORMS_PER_DAY', LIMITS.formsPerDay),
+      trustProxy: TRUST_PROXY === '1',
+    },
+  });
+  app.listen(PORT, () => console.log(`Half-Said is ready: http://localhost:${PORT}`));
+}

@@ -1,0 +1,161 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
+import { createSarvam } from '../server/sarvam.js';
+import { createApp } from '../server/index.js';
+import { startFake } from './fake-sarvam.js';
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const JPEG = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]).toString('base64')}`;
+const FORM = { type: 'form', plain: JPEG, marked: JPEG, blanks: [{ n: 1, type: 'box' }] };
+const TALK = { type: 'talk', today: '2026-12-24', language: 'hi-IN' };
+
+async function setup(t, limits, options) {
+  const fake = await startFake(options);
+  const app = createApp({ sarvam: createSarvam({ key: 'secret-key', base: fake.base, pollMs: 2 }), limits });
+  await new Promise((r) => app.listen(0, '127.0.0.1', r));
+  const host = `127.0.0.1:${app.address().port}`;
+  t.after(() => { fake.close(); app.closeAllConnections(); app.close(); });
+  async function join(headers = {}) {
+    const ws = new WebSocket(`ws://${host}/desk`, { origin: `http://${host}`, headers });
+    const got = [];
+    ws.on('message', (data, isBinary) => got.push(isBinary ? { type: 'sound', data } : JSON.parse(data)));
+    await once(ws, 'open');
+    t.after(() => ws.terminate());
+    const tell = (m) => ws.send(JSON.stringify(m));
+    const until = async (type, check = () => true) => {
+      for (let i = 0; i < 300; i++) { const m = got.find((x) => x.type === type && check(x)); if (m) return m; await wait(5); }
+      assert.fail(`no ${type}. Got ${JSON.stringify(got).slice(0, 400)}`);
+    };
+    return { ws, got, tell, until };
+  }
+  return { fake, host, join };
+}
+
+test('the page is served, and nothing outside public is', async (t) => {
+  const { host } = await setup(t);
+  const page = await fetch(`http://${host}/`);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
+  for (const path of ['/../server/index.js', '/%2e%2e/.env', '/.env', '/server/index.js']) assert.equal((await fetch(`http://${host}${path}`)).status, 404, path);
+  assert.equal((await fetch(`http://${host}/`, { method: 'POST' })).status, 405);
+});
+
+test('typed words become a paper, from start to finish', async (t) => {
+  const { join } = await setup(t);
+  const { tell, until, got } = await join();
+  tell({ ...TALK, typed: true });
+  await until('talking');
+  tell({ type: 'typing', text: 'email Ravi about fees' });
+  tell({ type: 'say', text: 'email Ravi about fees, no wait, Priya' });
+  await until('desk', (m) => m.papers.mail1?.blanks.to?.value === 'Priya' && m.papers.mail1.blanks.to.stage === 'ink');
+  assert.ok(!JSON.stringify(got).includes('secret-key'));
+});
+
+test('one person talks at a time, and the next is let in when they stop', async (t) => {
+  const { join } = await setup(t);
+  const a = await join();
+  const b = await join();
+  const c = await join();
+  a.tell(TALK);
+  await a.until('talking');
+  b.tell(TALK);
+  await b.until('queue', (m) => m.ahead === 1);
+  c.tell(TALK);
+  await c.until('queue', (m) => m.ahead === 2);
+  a.tell({ type: 'stop' });
+  await b.until('talking');
+  await c.until('queue', (m) => m.ahead === 1);
+  b.ws.terminate();
+  await c.until('talking');
+});
+
+test('leaving the queue lets the others move up', async (t) => {
+  const { join } = await setup(t);
+  const a = await join();
+  const b = await join();
+  const c = await join();
+  a.tell(TALK);
+  await a.until('talking');
+  b.tell(TALK);
+  await b.until('queue');
+  c.tell(TALK);
+  await c.until('queue', (m) => m.ahead === 2);
+  b.tell({ type: 'stop' });
+  await c.until('queue', (m) => m.ahead === 1);
+  a.tell({ type: 'stop' });
+  await c.until('talking');
+  assert.ok(!b.got.some((m) => m.type === 'talking'));
+});
+
+test('another site cannot use the desk', async (t) => {
+  const { host } = await setup(t);
+  const ws = new WebSocket(`ws://${host}/desk`, { origin: 'https://evil.example' });
+  const [error] = await once(ws, 'error');
+  assert.match(error.message, /403/);
+});
+
+test('daily limits hold for talks and for forms', async (t) => {
+  const { join } = await setup(t, { talksPerVisitor: 1, formsPerVisitor: 1 });
+  const { tell, until, got } = await join();
+  tell(TALK);
+  await until('talking');
+  tell({ type: 'stop' });
+  await until('stopped');
+  tell(TALK);
+  await until('refused', (m) => m.what === 'talk');
+  tell(FORM);
+  await until('form', (m) => m.state === 'ready');
+  tell(FORM);
+  await until('refused', (m) => m.what === 'form');
+  assert.equal(got.filter((m) => m.type === 'talking').length, 1);
+});
+
+test('the limit is counted for the visitor behind a proxy only when the proxy is trusted', async (t) => {
+  const { join } = await setup(t, { talksPerVisitor: 1, trustProxy: true });
+  for (const ip of ['1.1.1.1', '2.2.2.2']) {
+    const v = await join({ 'x-forwarded-for': ip });
+    v.tell(TALK);
+    await v.until('talking');
+    v.ws.terminate();
+  }
+});
+
+test('sound sent faster than anyone can speak is dropped', async (t) => {
+  const { fake, join } = await setup(t);
+  const { ws, tell, until } = await join();
+  tell(TALK);
+  await until('talking');
+  for (let i = 0; i < 300; i++) ws.send(Buffer.alloc(3200));
+  await wait(150);
+  assert.ok(fake.listeners[0].bytes < 32 * 7000, `${fake.listeners[0].bytes} bytes`);
+});
+
+test('nonsense and oversized claims do not bring the server down', async (t) => {
+  const { join, fake } = await setup(t);
+  const { ws, tell, until, got } = await join();
+  ws.send('not json');
+  for (const m of [null, 5, {}, { type: 'say' }, { type: 'typing', text: 7 }, { type: 'hand', id: '__proto__', blank: 'x' }, { type: 'hand', id: 'mail1', blank: {} }, { type: 'lock', id: 'constructor', on: true },
+    { type: 'talk', today: 'yesterday; drop', language: 'hi-IN' }, { type: 'talk', today: '2026-12-24', language: '../..' },
+    { type: 'form' }, { ...FORM, plain: 'https://evil.example/x.jpg' }, { ...FORM, plain: 'data:image/jpeg;base64,AAAA' }, { ...FORM, blanks: [] }, { ...FORM, blanks: [{ n: 'x', type: 'box' }] }, { ...FORM, blanks: Array(500).fill({ n: 1, type: 'box' }) },
+    { type: 'field', n: 1, label: {} }]) tell(m);
+  await wait(50);
+  assert.equal(fake.requests.length, 0);
+  assert.ok(!got.some((m) => m.type === 'talking'));
+  tell({ ...TALK, typed: true });
+  await until('talking');
+});
+
+test('starting again straight after stopping works, even while the last words are still coming back', async (t) => {
+  const { join } = await setup(t);
+  const { tell, until, got } = await join();
+  tell(TALK);
+  await until('talking');
+  await wait(30);
+  tell({ type: 'stop' });
+  tell({ ...TALK, typed: true });
+  await until('stopped');
+  for (let i = 0; i < 60 && got.filter((m) => m.type === 'talking').length < 2; i++) await wait(5);
+  assert.equal(got.filter((m) => m.type === 'talking').length, 2);
+});

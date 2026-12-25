@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { apply, describe, emptyDesk, mark, parseLine, setForm } from '../server/desk.js';
+
+const read = (base, ...lines) => apply(base, lines.map(parseLine).filter(Boolean));
+const value = (desk, id, blank) => desk.papers[id]?.blanks[blank]?.value;
+const FIELDS = [{ n: 1, label: 'Name', kind: 'name' }, { n: 2, label: 'Class', kind: 'text' }, { n: 3, label: 'Signature', kind: 'sign' }];
+
+test('lines from the model become changes, anything else is ignored', () => {
+  assert.deepEqual(parseLine("mail1.to = Priya ma'am"), { id: 'mail1', blank: 'to', value: "Priya ma'am" });
+  assert.deepEqual(parseLine('- form.12=Aarav = Sharma'), { id: 'form', blank: '12', value: 'Aarav = Sharma' });
+  assert.deepEqual(parseLine('drop event2'), { drop: 'event2' });
+  for (const bad of ['', 'none', 'Sure! Here are the changes:', 'mail1.to=', 'mail1.send=now', 'robot1.to=x', 'form.name=x']) assert.equal(parseLine(bad), null, bad);
+});
+
+test('a new paper appears with the blanks that were said', () => {
+  const desk = read(emptyDesk(), 'mail1.to=Ravi', 'event1.what=Picnic', 'event1.when=2026-12-25');
+  assert.equal(desk.papers.mail1.kind, 'mail');
+  assert.equal(value(desk, 'mail1', 'to'), 'Ravi');
+  assert.equal(value(desk, 'event1', 'when'), '2026-12-25');
+});
+
+test('Ravi then Priya, read twice from the same start, is one email', () => {
+  const base = emptyDesk();
+  const first = mark(base, read(base, 'mail1.to=Ravi'));
+  const second = mark(first, read(base, 'mail1.to=Priya'));
+  assert.deepEqual(Object.keys(second.papers), ['mail1']);
+  assert.equal(value(second, 'mail1', 'to'), 'Priya');
+  assert.equal(second.papers.mail1.blanks.to.was, 'Ravi');
+});
+
+test('something no longer meant before a pause goes away, ink does not', () => {
+  const inked = mark(emptyDesk(), read(emptyDesk(), 'mail1.to=Ravi'), true);
+  const next = mark(inked, read(inked, 'event1.what=Picnic'));
+  assert.equal(value(next, 'mail1', 'to'), 'Ravi');
+  assert.equal(value(mark(next, read(inked)), 'event1', 'what'), undefined);
+});
+
+test('dropping needs an explicit line, and sets the paper aside', () => {
+  const base = read(emptyDesk(), 'mail1.to=Ravi');
+  assert.equal(read(base, 'drop mail1').papers.mail1.dropped, true);
+  assert.equal(read(base, 'drop mail1', 'mail1.to=Priya').papers.mail1.dropped, undefined);
+  assert.deepEqual(read(base, 'drop mail9').papers, base.papers);
+});
+
+test('typing by hand and approved papers always win', () => {
+  const base = read(emptyDesk(), 'mail1.to=Ravi', 'event1.what=Picnic');
+  base.papers.mail1.hand = ['to'];
+  base.papers.event1.locked = true;
+  const next = read(base, 'mail1.to=Priya', 'mail1.about=fees', 'event1.what=Party', 'drop event1');
+  assert.equal(value(next, 'mail1', 'to'), 'Ravi');
+  assert.equal(value(next, 'mail1', 'about'), 'fees');
+  assert.equal(value(next, 'event1', 'what'), 'Picnic');
+  assert.equal(next.papers.event1.dropped, undefined);
+});
+
+test('dates and times must be real', () => {
+  const desk = read(emptyDesk(), 'event1.what=x', 'event1.when=2026-02-31', 'event1.time=25:00');
+  assert.deepEqual(Object.keys(desk.papers.event1.blanks), ['what']);
+  assert.equal(value(read(emptyDesk(), 'event1.time=9:05'), 'event1', 'time'), '09:05');
+});
+
+test('form blanks exist only once a form does, and signatures are never filled', () => {
+  assert.deepEqual(read(emptyDesk(), 'form.1=Aarav').papers, {});
+  const desk = read(setForm(emptyDesk(), FIELDS), 'form.1=Aarav', 'form.3=Rakesh', 'form.99=x');
+  assert.deepEqual(Object.keys(desk.papers.form.blanks), ['1']);
+});
+
+test('an email can only attach a form that is there', () => {
+  assert.equal(value(read(emptyDesk(), 'mail1.to=Ravi', 'mail1.attach=form'), 'mail1', 'attach'), 'form');
+  assert.equal(value(read(emptyDesk(), 'mail1.to=Ravi', 'mail1.attach=/etc/passwd'), 'mail1', 'attach'), undefined);
+});
+
+test('pencil, then firm when two readings agree, then ink at a pause', () => {
+  const base = emptyDesk();
+  const stage = (d) => d.papers.mail1.blanks.about.stage;
+  const one = mark(base, read(base, 'mail1.about=fees'));
+  const two = mark(one, read(base, 'mail1.about=Fees.'));
+  assert.equal(stage(one), 'pencil');
+  assert.equal(stage(two), 'firm');
+  assert.equal(stage(mark(two, read(base, 'mail1.about=trip'))), 'pencil');
+  assert.equal(stage(mark(two, read(base, 'mail1.about=fees'), true)), 'ink');
+});
+
+test('a spelling that sounds the same is replaced quietly', () => {
+  const base = setForm(emptyDesk(), FIELDS);
+  const heard = (from, to) => mark(mark(base, read(base, `form.1=${from}`)), read(base, `form.1=${to}`)).papers.form.blanks['1'].was;
+  assert.equal(heard('Arav Sharma', 'Aarav Sharma'), undefined);
+  assert.equal(heard('Aarav', 'Gaurav'), 'Aarav');
+  assert.equal(heard('5', '6'), '5');
+});
+
+test('the description names papers, free names and form blanks, not values typed by hand', () => {
+  const desk = read(setForm(emptyDesk(), FIELDS), 'mail1.to=Ravi', 'mail1.about=fees', 'form.2=5');
+  desk.papers.mail1.hand = ['about'];
+  const text = describe(desk);
+  assert.match(text, /mail1\.to=Ravi/);
+  assert.doesNotMatch(text, /fees/);
+  assert.match(text, /form\.1 \(Name\)/);
+  assert.match(text, /form\.2=5/);
+  assert.doesNotMatch(text, /Signature/);
+  assert.match(text, /mail2/);
+});
+
+test('the desk given to apply is never changed', () => {
+  const base = read(emptyDesk(), 'mail1.to=Ravi');
+  const before = JSON.stringify(base);
+  mark(base, read(base, 'mail1.to=Priya', 'drop mail1'), true);
+  assert.equal(JSON.stringify(base), before);
+});
+
+const lines = (desk, id = 'note1') => Object.entries(desk.papers[id].blanks).filter(([n]) => /^\d+$/.test(n)).map(([, b]) => b.value);
+
+test('a list fills line by line, and a correction changes only its own line', () => {
+  const base = read(emptyDesk(), 'note1.as=list', 'note1.title=Groceries', 'note1.1=2 litre milk', 'note1.2=5 kg atta');
+  assert.deepEqual(lines(base), ['2 litre milk', '5 kg atta']);
+  assert.deepEqual(lines(read(base, 'note1.1=3 litre milk')), ['3 litre milk', '5 kg atta']);
+  assert.deepEqual(lines(read(base, 'note1.3=eggs')), ['2 litre milk', '5 kg atta', 'eggs']);
+});
+
+test('one line can be taken off a list without dropping the list', () => {
+  const base = read(emptyDesk(), 'note1.1=milk', 'note1.2=eggs');
+  const next = read(base, 'drop note1.1');
+  assert.deepEqual(lines(next), ['eggs']);
+  assert.ok(!next.papers.note1.dropped);
+  assert.deepEqual(lines(base), ['milk', 'eggs']);
+  base.papers.note1.hand.push('2');
+  assert.deepEqual(lines(read(base, 'drop note1.2')), ['milk', 'eggs'], 'a line typed by hand stays');
+});
+
+test('a note is only ever a list or a note, and never grows without end', () => {
+  assert.equal(parseLine('note1.colour=red'), null);
+  assert.equal(read(emptyDesk(), 'note1.as=table').papers.note1, undefined);
+  assert.equal(parseLine('drop mail1.2'), null);
+  const long = read(emptyDesk(), ...Array.from({ length: 200 }, (_, i) => `note1.${i + 1}=thing ${i}`));
+  assert.ok(lines(long).length <= 60);
+});
+
+test('the model is told which line comes next, counting lines typed by hand', () => {
+  const desk = read(emptyDesk(), 'note1.as=list', 'note1.1=milk');
+  desk.papers.note1.hand.push('2');
+  assert.match(describe(desk), /note1\.1=milk\nnote1\.2 is finished\nNext new line: note1\.3/);
+  assert.match(describe(desk), /Next new note or list: note2/);
+});
+
+test('a value that only grew is not shown as a correction', () => {
+  const was = (before, after) => {
+    const shown = mark(emptyDesk(), read(emptyDesk(), `note1.1=${before}`));
+    return mark(shown, read(emptyDesk(), `note1.1=${after}`)).papers.note1.blanks['1'].was;
+  };
+  assert.equal(was('Call the plumber.', 'Call the plumber in the evening.'), undefined);
+  assert.equal(was('5 kg atta', '50 kg atta'), '5 kg atta');
+  assert.equal(was('Ravi', 'Priya'), 'Ravi');
+});

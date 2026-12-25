@@ -1,0 +1,17 @@
+{
+  "name": "half-said",
+  "version": "0.1.0",
+  "description": "Say it once. It is half done before you finish the sentence.",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "fake": "node test/fake-sarvam.js",
+    "check": "node --env-file=.env scripts/check-live.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

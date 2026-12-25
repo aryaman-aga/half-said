@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f5a4a">
+<title>Half-Said</title>
+<meta name="description" content="Fill forms and write emails, lists, notes and dates by talking.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Devanagari:wdth,wght@75..125,400..700&family=Kalam:wght@400;700&display=swap">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body spellcheck="false">
+<a class="skip" href="#talk">Skip to talking</a>
+<header>
+  <h1><a class="brand" href="./">Half-Said</a></h1>
+  <p class="small">Powered by Sarvam. Nothing is sent for you.</p>
+</header>
+
+<main>
+  <section id="form" aria-labelledby="form-title">
+    <div class="sheet" data-step="empty">
+      <h2 id="form-title">Fill a form</h2>
+      <p>Use a photo of a blank form, one page long.</p>
+      <div class="row">
+        <label class="button"><input type="file" accept="image/*" id="photo">Choose a photo</label>
+        <button type="button" class="quiet" id="sample">Use a sample form</button>
+      </div>
+      <p class="problem" id="photo-problem" role="alert"></p>
+      <p class="small">The blank form goes to Sarvam, which may keep it for 45 days. The filled form stays in this browser.</p>
+    </div>
+
+    <div class="sheet" data-step="corners" hidden>
+      <div class="stage" id="stage"></div>
+      <h2 tabindex="-1">Drag the four dots to the corners of the paper</h2>
+      <div class="row">
+        <button type="button" id="flatten">Use this page</button>
+        <button type="button" class="quiet" data-restart>Change photo</button>
+      </div>
+    </div>
+
+    <div class="sheet page" data-step="page" hidden>
+      <div class="wrap">
+        <div class="paper" id="paper"><canvas id="canvas"></canvas><div id="blanks"></div></div>
+        <div id="editor" role="dialog" aria-labelledby="editor-title" hidden>
+          <form method="dialog">
+            <h3 id="editor-title"></h3>
+            <label id="editor-label">What this blank is for<input name="label" maxlength="80" autocomplete="off"></label>
+            <label id="editor-answer"><span>Answer</span><input name="answer" aria-labelledby="editor-title" maxlength="300" autocomplete="off"></label>
+            <label id="editor-tick"><input type="checkbox" name="tick">Tick this one</label>
+            <p id="editor-note"></p>
+            <div class="row">
+              <button type="submit" id="editor-done">Done</button>
+              <button type="button" class="quiet" id="editor-close">Close</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="foot">
+        <p id="form-note" role="status"></p>
+        <div class="row">
+          <button type="button" id="form-ok">Make the PDF</button>
+          <button type="button" class="quiet" id="form-again" hidden>Download again</button>
+          <button type="button" class="quiet" id="form-change" hidden>Edit</button>
+        </div>
+      </div>
+      <div class="row tools">
+        <button type="button" class="quiet" id="form-add">Add a missed blank</button>
+        <button type="button" class="quiet" data-restart>Use another form</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="cards" aria-label="Emails, lists, notes and dates">
+    <div class="hint" id="hint">
+      <h2>Say something like this</h2>
+      <div class="row" id="examples" role="group" aria-label="Examples">
+        <button type="button" class="on-mat" data-example="email">Email</button>
+        <button type="button" class="on-mat" data-example="list">List</button>
+        <button type="button" class="on-mat" data-example="note">Note</button>
+        <button type="button" class="on-mat" data-example="date">Date</button>
+      </div>
+      <p class="hand" id="example" lang="hi-Latn"></p>
+      <button type="button" class="on-mat" id="demo">Try this example</button>
+    </div>
+    <div id="kept" hidden><h2>Saved</h2></div>
+  </section>
+</main>
+
+<footer id="talk">
+  <p id="says" role="status"></p>
+  <div class="line">
+    <button type="button" id="mic"><span class="dot" aria-hidden="true"></span><span id="mic-text">Start talking</span></button>
+    <p id="words" class="hand" hidden></p>
+    <input id="typed" class="hand" aria-label="Or type here and press Enter" placeholder="Or type here and press Enter" autocomplete="off" maxlength="1500">
+    <label class="language"><span>I speak</span>
+      <select id="language" aria-label="I speak"><option value="hi-IN">Hindi or a mix</option><option value="en-IN">English</option></select>
+    </label>
+  </div>
+</footer>
+
+<template id="mail">
+  <article class="card mail">
+    <h2>Email</h2><p class="early small"></p>
+    <div class="pair">
+      <div class="field"><label>To</label><span><s hidden></s><input name="to" autocomplete="off" maxlength="120"></span></div>
+      <div class="field"><label>Address</label><span><input name="address" type="email" autocomplete="off" placeholder="name@example.com"></span></div>
+    </div>
+    <div class="field"><label>Subject</label><span><input name="subject" autocomplete="off" maxlength="200"></span></div>
+    <textarea name="body" rows="7" aria-label="Email text"></textarea>
+    <div class="field"><label>Your name</label><span><input name="me" autocomplete="name" maxlength="80"></span></div>
+    <p class="with" hidden></p>
+    <div class="foot"></div>
+  </article>
+</template>
+
+<template id="note">
+  <article class="card note">
+    <h2>Note</h2><p class="early small"></p>
+    <input name="title" class="title" aria-label="Title" placeholder="Title" autocomplete="off" maxlength="80">
+    <ul class="lines"></ul>
+    <button type="button" class="add">+ Add a line</button>
+    <div class="foot"></div>
+  </article>
+</template>
+
+<template id="event">
+  <article class="card event">
+    <h2>Date</h2><p class="early small"></p>
+    <div class="leaf" aria-hidden="true"><b></b><strong></strong><span></span></div>
+    <div class="details">
+      <div class="field"><label>What</label><span><s hidden></s><input name="what" autocomplete="off" maxlength="120"></span></div>
+      <div class="pair">
+        <div class="field"><label>Day</label><span><input name="when" type="date"></span></div>
+        <div class="field"><label>Time</label><span><input name="time" type="time"></span></div>
+      </div>
+      <div class="field"><label>Place</label><span><input name="place" autocomplete="off" maxlength="120"></span></div>
+    </div>
+    <div class="foot"></div>
+  </article>
+</template>
+</body>
+</html>
