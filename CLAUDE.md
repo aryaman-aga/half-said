@@ -13,12 +13,12 @@ Talk once, and a photographed paper form, the email that carries it, shopping li
 | Front page and desk (`public/`) | built, checked in the built-in browser at desktop and phone size with a stand-in microphone |
 | Screen clean-up (25 Dec) | less text, one main button per paper, one type scale. Checked at 1440, 1280, 1024, 768 and 390 px against a stand-in Sarvam |
 | Independent review (24 Dec) | 15 problems found, all fixed. Server fixes have tests, browser fixes were checked by hand or by reading |
-| Tested with a real Sarvam key | **no**: speed, Hindi quality and form naming are unknown |
+| Tested with a real Sarvam key | **`npm run check` only (25 Dec), not the app itself.** Speed is fine: 105B readings took 0.13 to 0.24 s. Form, email, Vision, Gemma (16 of 16 blanks), Clef, Bulbul and Saaras passed. **Lists and notes failed 4 runs out of 4**, see Gotchas |
 | Tested with a real microphone, a real form or a real phone | **no** |
 | Git repo | public, [aryaman-aga/half-said](https://github.com/aryaman-aga/half-said), first commit 25 Dec |
 | Deployed | no |
 
-**Next:** put a key in `.env`, run `npm run check`, then try ten real form photos.
+**Next:** fix or drop lists and notes, talk to the real app with a microphone, then try ten real form photos.
 
 **Not built:** moving a blank by dragging, a recording to watch while queueing, PDF files as input, printing only the answers.
 
@@ -78,6 +78,9 @@ Talk once, and a photographed paper form, the email that carries it, shopping li
 
 ## Gotchas
 
+- **Real 105B mixes up lists and notes.** It answered `note1.as=3 litre doodh ; 3 kilo atta` for a list and `note1.as=list` for a note, so `as` is dropped or wrong and list lines are lost. The stand-in never does this, so `npm test` cannot catch it.
+- **"Friday" said on a Friday becomes today**, not next week.
+- **The key goes in `.env`, never `.env.example`.** The example file is published.
 - **Sarvam 105B: 60 requests a minute for the whole account** on pay-as-you-go. One live talker can use most of it, so one person talks at a time.
 - **Saaras partials are always plain transcription.** `mode` (codemix, translit) applies to finals only, so "Ravi" may arrive as "रवि" until the pause.
 - **Sarvam Vision gives positions per block, and a table is one block.** It cannot tell you where the empty boxes are.
