@@ -4,7 +4,7 @@ Talk once, and the paperwork is written before you finish the sentence. Photogra
 
 > "Aarav Sharma, class five, nahi, six. Papa ka naam Rakesh Sharma. Yeh form Ravi sir ko email kar do, no wait, Priya ma'am ko."
 
-**Try it: [half-said.onrender.com](https://half-said.onrender.com).** If nobody has used it for a while, it takes about a minute to wake up. "Use a sample form" works without a photo.
+**Try it: [halfsaid.onrender.com](https://halfsaid.onrender.com).** If nobody has used it for a while, the app behind that page takes about a minute to wake up. "Use a sample form" works without a photo.
 
 Made for the Sarvam Year-End Hackathon, track Stop Procrastinating. Powered by Sarvam, not made by Sarvam.
 

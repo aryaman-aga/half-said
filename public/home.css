@@ -75,6 +75,10 @@ h1 { font-size: clamp(2.75rem, 6.6vw, 6rem); font-weight: 700; font-stretch: 75%
 .facts { list-style: none; display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem var(--gap); }
 footer { margin-top: clamp(3rem, 6vw, 5rem); padding: 1.25rem var(--side); background: var(--mat-deep); font-size: var(--small); }
 
+/* a shop slip, put down when a button is pressed before the app is awake */
+#waking { position: fixed; inset: auto 1rem 1rem; z-index: 5; width: fit-content; margin-inline: auto; }
+#waking:not(:empty) { padding: .8rem 1.25rem; background: var(--slip); color: var(--print); font-size: var(--large); border-bottom: 2px solid var(--slip-line); }
+
 @media (max-width: 820px) {
   .hero { grid-template: none / minmax(0, 1fr); min-height: 0; }
   .pitch { padding-right: var(--side); }

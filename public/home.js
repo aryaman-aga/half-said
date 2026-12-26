@@ -38,3 +38,29 @@ function play() {
 replay.onclick = () => (timer ? stop() : play());
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) replay.textContent = 'Play';
 else document.fonts.ready.then(play);
+
+// This page also has an address of its own (scripts/build-front.js), because the app sleeps when nobody is using it.
+// There, wake the app while they read. Asleep, it answers with a waiting page, so one of its pictures loads only once it is up.
+const buttons = [...document.querySelectorAll('a[href*="desk.html"]')];
+const app = new URL(buttons[0].href).origin;
+if (app !== location.origin) {
+  let isAwake = false;
+  let goingTo;
+  const go = () => { $('#waking').textContent = ''; location.href = goingTo; };
+  const wake = () => {
+    const picture = new Image();
+    picture.onload = () => { isAwake = true; if (goingTo) go(); };
+    picture.onerror = () => setTimeout(wake, 2000);
+    picture.src = `${app}/icon.svg?${Date.now()}`;
+  };
+  wake();
+  for (const button of buttons) {
+    button.addEventListener('click', (e) => {
+      if (isAwake || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      if (!goingTo) setTimeout(() => { if (!isAwake) go(); }, 90_000); // never leave them stuck here
+      goingTo = button.href;
+      $('#waking').textContent = 'The app is waking up. It opens here by itself, in about a minute.';
+    });
+  }
+}

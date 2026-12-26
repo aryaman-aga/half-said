@@ -43,6 +43,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | `server/sarvam.js` | the Sarvam calls |
 | `server/index.js` | page files, the desk socket, the queue, spending limits |
 | `public/index.html`, `home.css`, `home.js` | the front page |
+| `scripts/build-front.js` | copies the front page to `front/` for its own address, with its buttons opening the live app |
 | `public/desk.html`, `style.css`, `app.js` | the desk and the talking strip |
 | `public/base.css` | colours, type and buttons for both pages |
 | `public/desk.js` | what is on the desk now, shared by the screens |
@@ -79,6 +80,8 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **"Started 0.5 s before you finished" stays, but quiet.** It shows judges the main idea and helps nobody else.
 - **A second form starts empty.** Only words said while no form was on the desk are read again for a new one.
 - **Hosted on Render's free plan in Singapore.** Every push to `main` goes live by itself. Settings live in Render, not in the repo: `SARVAM_API_KEY`, `TRUST_PROXY=1`, `MAX_TALKS_PER_DAY=60`, `MAX_FORMS_PER_DAY=40`.
+- **The front page also has its own free Render static site, https://halfsaid.onrender.com, which never sleeps. That is the link to share.** Build command `node scripts/build-front.js`, publish folder `front`. It wakes the app while people read, and a yellow slip says so if they press a button too soon.
+- **The app does not ping itself to stay awake.** Render's acceptable use policy bans getting around usage limits, and staying awake all month would use 744 of the 750 free hours that all the user's Render apps share.
 
 ## Gotchas
 
