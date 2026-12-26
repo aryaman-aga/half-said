@@ -1,7 +1,7 @@
 // One visitor: hears words, decides when to read them, and keeps the desk. Start here.
-import { apply, emptyDesk, mark, parseLine, setForm } from './desk.js';
+import { apply, dayOf, emptyDesk, mark, parseLine, setForm } from './desk.js';
 import { digitsIn, lastRun, Numbers, startsWithDigit } from './numbers.js';
-import { doubts, draftPrompt, namingPrompt, parseNames, readingPrompt } from './prompts.js';
+import { doubts, draftPrompt, mayAttach, namingPrompt, parseNames, readingPrompt } from './prompts.js';
 
 const TIMES = {
   gap: 1200, // between two readings
@@ -18,6 +18,7 @@ const TALK_MS = 180_000;
 const DRAFT_MS = 20_000;
 const PRINT_MS = 15_000;
 const NAMING_MS = 45_000;
+const HIDDEN = /^note/; // lists and notes: the real 105B mixes them up and loses lines, see CLAUDE.md
 const REMEMBERED = 4000; // characters of earlier talk kept as background
 const DOUBT = 0.6;
 const FULL_NUMBER = 10; // digits. Nothing longer is likely to follow
@@ -206,6 +207,7 @@ export class Session {
       const changes = [];
       const answer = await this.#lines(messages, reading.abort.signal, (change) => {
         if (isStale()) return;
+        if (change.blank === 'attach' && !mayAttach({ desk: this.#base, before: this.#before, words })) return;
         changes.push(change);
         // The lines still to come are taken from the last reading, so nothing blinks out while this one streams in.
         this.#show(mark(reading.shown, apply(this.#base, [...this.#last.changes, ...changes])));
@@ -242,7 +244,13 @@ export class Session {
   async #lines(messages, signal, onChange) {
     let text = '';
     let seen = 0;
-    const take = (end) => { const change = parseLine(text.slice(seen, end)); seen = end + 1; if (change) onChange(change); };
+    const take = (end) => {
+      const change = parseLine(text.slice(seen, end));
+      seen = end + 1;
+      if (!change || HIDDEN.test(change.id ?? change.drop)) return;
+      if (change.blank === 'when') change.value = dayOf(change.value, this.#day.today) ?? '';
+      onChange(change);
+    };
     for await (const piece of this.sarvam.write(messages, {}, AbortSignal.any([signal, this.#gone.signal, AbortSignal.timeout(this.times.read)]))) {
       text += piece;
       for (let end; (end = text.indexOf('\n', seen)) >= 0;) take(end);

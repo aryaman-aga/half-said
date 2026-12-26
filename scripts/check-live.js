@@ -1,7 +1,7 @@
 // Calls each Sarvam model with your real key, times it, and checks the answers this app depends on.
-// Run: npm run check. About 10 requests, so it uses a little credit.
+// Run: npm run check. About 15 requests, so it uses a little credit.
 import { readFileSync } from 'node:fs';
-import { emptyDesk, setForm } from '../server/desk.js';
+import { apply, emptyDesk, setForm } from '../server/desk.js';
 import { doubts, draftPrompt, namingPrompt, parseNames, readingPrompt } from '../server/prompts.js';
 import { createSarvam } from '../server/sarvam.js';
 import { Resampler, toFloat, toInt16 } from '../public/pcm.js';
@@ -60,10 +60,10 @@ await step('Clef doubts a wrong name', async (_, signal) => {
 });
 
 const today = '2026-12-24'; // a Thursday
-const read = (words, desk, wanted, unwanted) => async (since, signal) => {
+const read = (words, desk, wanted, unwanted, { before = '', last = '' } = {}) => async (since, signal) => {
   let answer = '';
   let first;
-  for await (const piece of sarvam.write(readingPrompt({ desk, before: '', words, last: '', asked: '', today }), {}, signal)) {
+  for await (const piece of sarvam.write(readingPrompt({ desk, before, words, last, asked: '', today }), {}, signal)) {
     answer += piece;
     if (answer.includes('\n')) first ??= since();
   }
@@ -71,10 +71,18 @@ const read = (words, desk, wanted, unwanted) => async (since, signal) => {
   return { ms: since(), note: `first line after ${first ?? since()} ms. ${answer.trim().replace(/\n/g, ' ; ')}`, isWrong: missing.length > 0 || unwanted?.test(answer) };
 };
 const formDesk = setForm(emptyDesk(), fields);
+const [veg, nonVeg] = [/: ?veg/i, /non/i].map((name) => fields.find((f) => name.test(f.label))?.n);
+const vegDesk = apply(formDesk, [{ id: 'form', blank: String(veg), value: 'yes' }]);
+const picnicDesk = apply(emptyDesk(), [['mail1', 'to', 'Ravi sir'], ['mail1', 'about', 'main kal nahi aaungi'], ['event1', 'what', 'Picnic'], ['event1', 'when', '2026-12-25']].map(([id, blank, value]) => ({ id, blank, value })));
 const times = [
-  await step('105B: form, email and date', read("Aarav Sharma, class five, nahi, six. Yeh form Ravi sir ko email kar do, no wait, Priya ma'am ko. Aur Friday ko picnic calendar mein daal do.", formDesk, [/^form\.1=.*Aarav/m, /^form\.2=.*(?:6|six)/im, /^mail1\.to=.*Priya/m, /^mail1\.attach=form/m, /^event1\.when=2026-12-25/m], /\.to=.*Ravi/)),
-  await step('105B: a shopping list', read('Grocery list banao, do litre doodh, nahi, teen, aur paanch kilo atta.', emptyDesk(), [/^note1\.as=list/m, /^note1\.1=.*(?:3|teen).*(?:doodh|milk)/im, /^note1\.2=.*(?:5|paanch).*atta/im], /^mail|^note1\.\d=.*(?:2|do) litre/m)),
-  await step('105B: a tidied note', read('Ek note likho ki um plumber ko subah, nahi, shaam ko bulana hai, matlab pipe leak ho raha hai.', emptyDesk(), [/^note1\.as=note/m, /plumber/i, /shaam|evening|शाम/i], /^mail|\bum\b/m)),
+  await step('105B: form, email and date', read("Aarav Sharma, class five, nahi, six. Yeh form Ravi sir ko email kar do, no wait, Priya ma'am ko. Aur Friday ko picnic calendar mein daal do.", formDesk, [/form\.1\]=.*Aarav/m, /form\.2\]=.*(?:6|six)/im, /^mail1\.to=.*Priya/m, /^mail1\.attach=form/m, /^event1\.when=friday/im], /\.to=.*Ravi/)),
+  await step("105B: mother's name, not father's", read('Mummy ka naam Sunita Sharma, koi bimari nahi.', formDesk, [/form\.4\]=.*Sunita/m], /form\.3\]=|^mail|^event/m)),
+  await step('105B: veg, then non veg', read('nahi, non veg khata hai.', vegDesk, [new RegExp(`form\\.${nonVeg}\\]=yes`, 'm')], new RegExp(`form\\.${veg}\\]=yes`, 'm'), { before: 'veg khata hai.', last: `Food: Non-vegetarian [form.${nonVeg}]=yes` })),
+  await step('105B: a plain email, no form', read("Ravi sir ko email kar do ki main kal nahi aa paungi, no wait, Priya ma'am ko.", emptyDesk(), [/^mail1\.to=.*Priya/m], /attach|=.*Ravi|^event|^drop/m)),
+  await step('105B: a new day after a pause', read('Picnic Friday ko nahi, agle Monday ko hai.', picnicDesk, [/^event1\.when=next monday/im], /^event2|^drop|^mail/m)),
+  await step('105B: cancels an email', read('Email rehne do.', picnicDesk, [/^drop mail1/m], /event/)),
+  await step('105B: leaves a shopping list alone', read('Grocery list banao, do litre doodh, nahi, teen, aur paanch kilo atta.', emptyDesk(), [], /=/)),
+  await step('105B: leaves a note alone', read('Ek note likho ki um plumber ko subah, nahi, shaam ko bulana hai, matlab pipe leak ho raha hai.', emptyDesk(), [], /=/)),
 ];
 await step('105B: writes an email', async (since, signal) => {
   let first;

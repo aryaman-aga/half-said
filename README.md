@@ -1,6 +1,6 @@
 # Half-Said
 
-Talk once, and the paperwork is written before you finish the sentence. Photograph a paper form and say the answers: it fills in. In the same breath, say who should get it: the email is written with the form attached. It also keeps shopping lists, notes and dates, and tidies them as you talk.
+Talk once, and the paperwork is written before you finish the sentence. Photograph a paper form and say the answers: it fills in. In the same breath, say who should get it: the email is written with the form attached. A date you mention becomes a calendar entry.
 
 > "Aarav Sharma, class five, nahi, six. Papa ka naam Rakesh Sharma. Yeh form Ravi sir ko email kar do, no wait, Priya ma'am ko."
 
@@ -29,7 +29,7 @@ You need Node 22 or newer and a Sarvam key.
 - The photo of the **blank** form goes to Sarvam. Its docs say uploads can be kept for 45 days. The filled page never leaves your browser.
 - What you **type** into a blank never leaves your browser.
 - What you **say** goes to Sarvam as sound. Before a language model sees the words, numbers of 6 digits or more are swapped for placeholders. If you pause inside a long number, its first few digits can still get through, so type those instead.
-- The server writes nothing to disk. Notes you keep are stored in your own browser.
+- The server writes nothing to disk.
 
 ## Tests
 

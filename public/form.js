@@ -13,7 +13,7 @@ let corners; // of the page inside it
 let page; // straightened, never drawn on
 let blanks = [];
 let state = 'none'; // none, reading, ready, failed
-let checked = new Set(); // names whose spelling was confirmed, as "number:name"
+let checked = new Set(); // names and ticks a person confirmed, as "number:value"
 let pdf = null;
 let editing = null; // the blank whose box is open
 let opened = ''; // its answer when the box opened
@@ -121,11 +121,15 @@ export function formNews(m) {
 const fieldOf = (n) => desk.papers.form?.fields.find((f) => f.n === n) ?? { n, label: '', kind: 'unknown' };
 const nameOf = (field) => field.label || `Blank ${field.n}`;
 
+const isTick = (field) => field.kind === 'tick' || blanks.find((b) => b.n === field.n)?.type === 'tick';
+/** What a person must confirm when it was heard, not typed: how a name is spelt, and which square is ticked. */
+const needsCheck = (field, value) => (isTick(field) ? isTicked(value) : field.kind === 'name' && Boolean(value));
+
 /** What is still open about a blank: check, doubt, unnamed, never, filled or empty. */
 function stateOf(field) {
   const value = valueOf('form', field.n);
   if (NEVER[field.kind]) return 'never';
-  if (value && field.kind === 'name' && !isTyped('form', field.n) && !checked.has(`${field.n}:${value}`)) return 'check';
+  if (needsCheck(field, value) && !isTyped('form', field.n) && !checked.has(`${field.n}:${value}`)) return 'check';
   if (field.doubt && !isTyped('form', field.n)) return 'doubt';
   if (value) return 'filled';
   return field.label ? 'empty' : 'unnamed';
@@ -169,31 +173,30 @@ const input = (name) => editor.querySelector(`[name=${name}]`);
 function edit(n) {
   if (isLocked('form') || state === 'reading') return;
   const field = fieldOf(n);
-  const blank = blanks.find((b) => b.n === n);
   const status = stateOf(field);
-  const isTick = blank.type === 'tick' || field.kind === 'tick';
+  const isSquare = isTick(field);
   editing = n;
   opened = valueOf('form', n);
   $('#editor-title').textContent = nameOf(field);
   input('label').value = field.label;
   $('#editor-label').hidden = !['doubt', 'unnamed'].includes(status);
-  $('#editor-answer').hidden = isTick || status === 'never';
+  $('#editor-answer').hidden = isSquare || status === 'never';
   $('#editor-answer span').hidden = $('#editor-label').hidden; // one box needs no second name
-  $('#editor-tick').hidden = !isTick || status === 'never';
-  input('answer').value = isTick ? '' : valueOf('form', n);
+  $('#editor-tick').hidden = !isSquare || status === 'never';
+  input('answer').value = isSquare ? '' : valueOf('form', n);
   input('answer').inputMode = field.kind === 'number' ? 'numeric' : 'text';
-  input('tick').checked = isTick && isTicked(valueOf('form', n));
+  input('tick').checked = isSquare && isTicked(valueOf('form', n));
   $('#editor-note').textContent = {
     never: `${NEVER[field.kind]}.`,
-    check: 'Check every letter against their documents.',
+    check: isSquare ? 'Untick it if this is wrong.' : 'Check every letter against their documents.',
     doubt: 'This blank may have been misread.',
   }[status] ?? (field.kind === 'id' ? 'What you type here stays in this browser.' : '');
-  $('#editor-done').textContent = status === 'check' ? 'Spelling is right' : status === 'doubt' ? 'This is right' : 'Done';
+  $('#editor-done').textContent = status === 'check' && !isSquare ? 'Spelling is right' : ['check', 'doubt'].includes(status) ? 'This is right' : 'Done';
   editor.hidden = false;
   const spot = $(`[data-n="${n}"]`);
   editor.style.left = `${Math.max(8, Math.min(spot.offsetLeft, $('#paper').clientWidth - editor.offsetWidth - 8))}px`;
   editor.style.top = `${spot.offsetTop + spot.offsetHeight + 8}px`;
-  const focus = status === 'unnamed' ? input('label') : isTick ? input('tick') : status === 'never' ? $('#editor-close') : input('answer');
+  const focus = status === 'unnamed' ? input('label') : isSquare ? input('tick') : status === 'never' ? $('#editor-close') : input('answer');
   focus.focus({ preventScroll: true });
   spot.scrollIntoView({ block: 'start' }); // the box opens below, so the blank itself stays in sight
 }
@@ -246,7 +249,7 @@ function paintBlanks() {
     const status = state === 'reading' ? 'empty' : stateOf(field);
     spot.dataset.state = status;
     spot.disabled = isLocked('form');
-    const says = { check: 'check the spelling', doubt: 'may be misread', unnamed: 'not recognised', never: NEVER[field.kind], empty: field.required ? 'needed' : 'empty' }[status];
+    const says = { check: isTick(field) ? 'check this tick' : 'check the spelling', doubt: 'may be misread', unnamed: 'not recognised', never: NEVER[field.kind], empty: field.required ? 'needed' : 'empty' }[status];
     spot.ariaLabel = [nameOf(field), value, says].filter(Boolean).join(', ');
     spot.title = [nameOf(field), says].filter(Boolean).join(': ');
     const isRoomy = blank.w > page.width * 0.12;

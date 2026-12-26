@@ -2,6 +2,7 @@
 /* Shown until the web fonts arrive, at their width, so lines do not break again and move the page. */
 @font-face { font-family: "Stand-in"; src: local("Arial"), local("Roboto"); size-adjust: 93%; }
 @font-face { font-family: "Stand-in narrow"; src: local("Arial Bold"), local("Arial"), local("Roboto"); size-adjust: 68%; }
+@font-face { font-family: "Stand-in hand"; src: local("Arial"), local("Roboto"); size-adjust: 96%; }
 :root {
   --mat: #1f5a4a;
   --mat-deep: #174538;
@@ -18,7 +19,7 @@
   --stamp: #7b2d8e;
   --red: #b5231a;
   --print-face: "Anek Devanagari", "Stand-in", "Noto Sans Devanagari", system-ui, sans-serif;
-  --hand-face: "Kalam", "Stand-in", cursive;
+  --hand-face: "Kalam", "Stand-in hand", cursive;
   /* Every size of type. Only the front page's headings and the calendar's big number are larger. */
   --small: .9rem;
   --body: 1.0625rem;

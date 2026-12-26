@@ -1,6 +1,6 @@
 # Half-Said
 
-Talk once, and a photographed paper form, the email that carries it, shopping lists, notes and calendar entries write themselves while you are still speaking. Corrections mid-sentence change the work. Nothing leaves without OK. Solo entry for the Sarvam Year-End Hackathon (25 to 30 Dec 2026), track **Stop Procrastinating**.
+Talk once, and a photographed paper form, the email that carries it and calendar entries write themselves while you are still speaking. Corrections mid-sentence change the work. Nothing leaves without OK. Solo entry for the Sarvam Year-End Hackathon (25 to 30 Dec 2026), track **Stop Procrastinating**.
 
 **Keep this file current.** Update Status, Decisions and Gotchas in the same change that makes them out of date.
 
@@ -8,17 +8,18 @@ Talk once, and a photographed paper form, the email that carries it, shopping li
 
 | Part | State |
 |---|---|
-| Design and plan | approved and written, in `docs/superpowers/`. Notes, lists and the front page were added later and are described here only |
+| Design and plan | approved and written, in `docs/superpowers/`. The front page was added later and is described here only |
 | Engine and server (`server/`) | built, tested against a stand-in Sarvam |
 | Front page and desk (`public/`) | built, checked in the built-in browser at desktop and phone size with a stand-in microphone |
 | Screen clean-up (25 Dec) | less text, one main button per paper, one type scale. Checked at 1440, 1280, 1024, 768 and 390 px against a stand-in Sarvam |
 | Independent review (24 Dec) | 15 problems found, all fixed. Server fixes have tests, browser fixes were checked by hand or by reading |
-| Tested with a real Sarvam key | **`npm run check` only (25 Dec), not the app itself.** Speed is fine: 105B readings took 0.13 to 0.24 s. Form, email, Vision, Gemma (16 of 16 blanks), Clef, Bulbul and Saaras passed. **Lists and notes failed 4 runs out of 4**, see Gotchas |
+| Tested with a real Sarvam key | **yes, by typing (25 Dec).** In the app: sample form read in 3.2 s, then form, email and calendar filled from one sentence, the email 3.1 s before it ended. `npm run check` passes. 105B readings take 0.1 to 0.2 s. 47 everyday sentences, some tried twice: 62 of 67 tries right. **26 Dec:** single tick sentences 24 of 24, corrections after a pause 10 of 12 (food all right, the misses were gender and bus) |
+| Lists and notes | **hidden (25 Dec)**: they failed 4 runs out of 4 on real 105B. The code and its tests are still there |
 | Tested with a real microphone, a real form or a real phone | **no** |
 | Git repo | public, [aryaman-aga/half-said](https://github.com/aryaman-aga/half-said), first commit 25 Dec |
 | Deployed | no |
 
-**Next:** fix or drop lists and notes, talk to the real app with a microphone, then try ten real form photos.
+**Next:** talk to the real app with a microphone, then try ten real form photos.
 
 **Not built:** moving a blank by dragging, a recording to watch while queueing, PDF files as input, printing only the answers.
 
@@ -45,7 +46,7 @@ Talk once, and a photographed paper form, the email that carries it, shopping li
 | `public/desk.html`, `style.css`, `app.js` | the desk and the talking strip |
 | `public/base.css` | colours, type and buttons for both pages |
 | `public/desk.js` | what is on the desk now, shared by the screens |
-| `public/cards.js`, `form.js` | emails, lists, notes and dates; the paper form |
+| `public/cards.js`, `form.js` | emails and dates (and the hidden lists and notes); the paper form |
 | `public/page.js`, `blanks.js`, `ink.js` | straighten a photo, find its blanks, write in them |
 | `public/handover.js` | mail, calendar and WhatsApp links, the PDF |
 | `test/fake-sarvam.js` | stand-in for Sarvam. It matches keywords, it does not understand |
@@ -66,8 +67,10 @@ Talk once, and a photographed paper form, the email that carries it, shopping li
 - **One engine for everything:** a form box, an email's "To" line and a line on a list are all blanks that speech fills.
 - **Each reading covers the words since the last pause and returns only changes.** Plain code reapplies them to the desk as it stood at that pause. A full list every time was dropped: it gets slower as the form grows, and one missed line would delete a paper.
 - **The model never gives positions on a form.** Code finds and numbers the boxes, the model only names the numbers.
-- **The front page tells one story:** fill the form, then email it. Lists and notes come after, as extras.
-- **Kept notes live in `localStorage` only.** Speech cannot reach them after a reload.
+- **The front page tells one story:** fill the form, then email it. A date comes after, as an extra. Mentor feedback on 25 Dec: stay niche.
+- **Lists and notes are hidden in three places:** `HIDDEN` in `session.js` drops them, rule 12 in `prompts.js` skips them, and the pages no longer offer them. Saved ones still show in the browser that saved them, from `localStorage`.
+- **A tick that was heard must be confirmed, like a name.** It is marked red and holds back the PDF. A wrong food or allergy tick is easy to miss.
+- **Code keeps one of two opposite squares ticked** (`settleOpposites`): veg and non-veg, yes and no, male and female, boy and girl. Asking the model to do it, by rule or by example, made other ticks worse. Other choices, such as blood groups, can still end up with two ticks, both marked red.
 - **Safety kinds (name, ID, signature) come from the label as well as the model**, see `kindOf`, so one model mistake cannot switch a rule off.
 - **Buttons name what happens** ("Make the PDF", "Open my mail app", "Save"). Approving still stamps the paper "OK". The design document calls every one of these "OK".
 - **Plain words on screen:** form, blank, email, list, note, date, save, remove. "Desk", "paper", "pencil" and "set aside" are for the code only.
@@ -79,7 +82,12 @@ Talk once, and a photographed paper form, the email that carries it, shopping li
 ## Gotchas
 
 - **Real 105B mixes up lists and notes.** It answered `note1.as=3 litre doodh ; 3 kilo atta` for a list and `note1.as=list` for a note, so `as` is dropped or wrong and list lines are lost. The stand-in never does this, so `npm test` cannot catch it.
-- **"Friday" said on a Friday becomes today**, not next week.
+- **Real 105B is bad at looking things up, good at copying.** It put "Friday" on the wrong date 5 times in 6, and mixed up box numbers. So it only names the day and `dayOf` works out the date, and it copies "Father's name [form.3]" with the name first. A bare weekday is the next one, never today. "Agle Friday" is the Friday of next week.
+- **Real 105B copies whatever the prompt shows it.** Example names landed on real forms, "drop mail1" deleted good emails, plain emails asked for a form. So `reading()` shows only lines that can apply now, examples are earlier chat turns with blanks numbered from 41, and `mayAttach` checks that a form was mentioned.
+- **Changing one prompt rule moves others.** Try everyday sentences on the real model several times each, once is not enough. More than about 55 calls a minute gives errors that look like wrong answers.
+- **"nahi" makes 105B take back its own last answer.** Shown "Non-vegetarian=yes" as YOUR LAST ANSWER, it heard "nahi, non veg" and wrote no. So `withoutTicks` leaves ticks out of it. Test corrections the way the app reads them: said before, a live reading, then the pause. Single readings passed 48 of 48 while the app was wrong.
+- **Still wrong at times:** "nahi, ladka hai" also ticks an unrelated "Bus needed: No", and "bus chahiye" once ticked No (both marked red). "Isko Priya ko bhej do" may miss the form unless they say "form", and "Email Meena ko bhejna" after a pause makes a second email instead of changing the first.
+- **Turning thinking off on `sarvam-105b` is `reasoning_effort: 'none'`,** in lower case. The docs say `None`, which fails. We use `sarvam-105b-conversations`: it did as well and is faster.
 - **The key goes in `.env`, never `.env.example`.** The example file is published.
 - **Sarvam 105B: 60 requests a minute for the whole account** on pay-as-you-go. One live talker can use most of it, so one person talks at a time.
 - **Saaras partials are always plain transcription.** `mode` (codemix, translit) applies to finals only, so "Ravi" may arrive as "रवि" until the pause.

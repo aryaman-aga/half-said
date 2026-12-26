@@ -8,8 +8,6 @@ const $ = (selector) => document.querySelector(selector);
 const WITH_FORM = "Aarav Sharma, class five, nahi, six. Papa ka naam Rakesh Sharma. Yeh form Ravi sir ko email kar do, no wait, Priya ma'am ko. Aur Friday ko picnic calendar mein daal do.";
 const EXAMPLES = {
   email: "Ravi sir ko email kar do ki main kal nahi aa paungi, no wait, Priya ma'am ko.",
-  list: 'Grocery list banao, do litre doodh, nahi, teen, aur paanch kilo atta, ek packet namak. Phir do dozen kele.',
-  note: 'Ek note likho ki um plumber ko subah, nahi, shaam ko bulana hai, matlab paani ka pipe leak ho raha hai.',
   date: 'Friday ko picnic calendar mein daal do.',
 };
 const TYPING_REST_MS = 15_000;

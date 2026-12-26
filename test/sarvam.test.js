@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSarvam, SarvamError } from '../server/sarvam.js';
 import { draftPrompt, namingPrompt, parseNames, readingPrompt } from '../server/prompts.js';
-import { emptyDesk, setForm } from '../server/desk.js';
+import { apply, emptyDesk, setForm } from '../server/desk.js';
 import { startFake } from './fake-sarvam.js';
 
 async function setup(t, options) {
@@ -23,11 +23,25 @@ test('a reading streams back in pieces, and the key goes only in the header', as
   assert.ok(!JSON.stringify([r.body, r.path]).includes('k1'));
 });
 
-test('the reading prompt carries the real dates, so the model never works out a weekday', () => {
+test('the reading prompt says what today is, and gives no table of dates to look up', () => {
   const text = reading().at(-1).content;
-  assert.match(text, /Thursday 2026-12-24 \(today\)/);
-  assert.match(text, /Friday 2026-12-25/);
-  assert.match(text, /Wednesday 2027-01-06/);
+  assert.match(text, /TODAY:\n24\/12\/2026, a Thursday/);
+  assert.doesNotMatch(text, /Friday|2026-12-25/);
+});
+
+test('the instructions show only lines that can apply, because the model copies what it sees', () => {
+  const rules = (more) => reading(more)[0].content;
+  assert.doesNotMatch(rules(), /form\.7|attach=form|^drop /m);
+  assert.match(rules({ words: 'yeh form Ravi ko email karo' }), /attach=form/);
+  assert.match(rules({ desk: setForm(emptyDesk(), [{ n: 7, label: 'Class', kind: 'text' }]) }), /\[form\.7\]=/);
+  assert.match(rules({ desk: apply(emptyDesk(), [{ id: 'mail1', blank: 'to', value: 'Ravi' }]) }), /^drop /m);
+});
+
+test('the last answer is shown without its ticks, or the model takes back the one "nahi, non veg" just asked for', () => {
+  const desk = setForm(emptyDesk(), [{ n: 1, label: 'Class', kind: 'text' }, { n: 2, label: 'Food: Non-veg', kind: 'tick' }]);
+  const shown = (last) => reading({ desk, last }).at(-1).content;
+  assert.match(shown('Class [form.1]=6\nFood: Non-veg [form.2]=yes'), /YOUR LAST ANSWER:\nClass \[form\.1\]=6\n\nNEW WORDS/);
+  assert.doesNotMatch(shown('Food: Non-veg [form.2]=yes'), /YOUR LAST ANSWER/);
 });
 
 test('a form is read by polling until it is done', async (t) => {
@@ -81,8 +95,8 @@ test('an unknown kind from the model is treated as plain text', () => {
 test('unnamed blanks are not offered to the reader', () => {
   const desk = setForm(emptyDesk(), parseNames('1 | City | text | Latin | no | Which city?', [{ n: 1 }, { n: 2 }]));
   const text = reading({ desk }).at(-1).content;
-  assert.match(text, /form\.1 \(City/);
-  assert.doesNotMatch(text, /form\.2/);
+  assert.match(text, /City \[form\.1\]/);
+  assert.doesNotMatch(text, /form\.2\]/);
 });
 
 test('the draft prompt leaves both names as gaps for the browser to fill', () => {
@@ -90,6 +104,7 @@ test('the draft prompt leaves both names as gaps for the browser to fill', () =>
   assert.match(text, /\{name\}/);
   assert.match(text, /\{me\}/);
   assert.match(text, /form is attached/i);
+  assert.doesNotMatch(draftPrompt({ about: 'Yeh form', attach: true }).at(-1).content, /yeh/i);
 });
 
 test('the naming prompt shows the picture and lists every number', () => {

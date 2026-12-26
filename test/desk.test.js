@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, describe, emptyDesk, mark, parseLine, setForm } from '../server/desk.js';
+import { apply, describe, emptyDesk, mark, parseLine, setForm, dayOf } from '../server/desk.js';
 
 const read = (base, ...lines) => apply(base, lines.map(parseLine).filter(Boolean));
 const value = (desk, id, blank) => desk.papers[id]?.blanks[blank]?.value;
@@ -10,6 +10,7 @@ test('lines from the model become changes, anything else is ignored', () => {
   assert.deepEqual(parseLine("mail1.to = Priya ma'am"), { id: 'mail1', blank: 'to', value: "Priya ma'am" });
   assert.deepEqual(parseLine('- form.12=Aarav = Sharma'), { id: 'form', blank: '12', value: 'Aarav = Sharma' });
   assert.deepEqual(parseLine('drop event2'), { drop: 'event2' });
+  assert.deepEqual(parseLine("Father's name [form.3]=Rakesh"), { id: 'form', blank: '3', value: 'Rakesh' });
   for (const bad of ['', 'none', 'Sure! Here are the changes:', 'mail1.to=', 'mail1.send=now', 'robot1.to=x', 'form.name=x']) assert.equal(parseLine(bad), null, bad);
 });
 
@@ -96,10 +97,41 @@ test('the description names papers, free names and form blanks, not values typed
   const text = describe(desk);
   assert.match(text, /mail1\.to=Ravi/);
   assert.doesNotMatch(text, /fees/);
-  assert.match(text, /form\.1 \(Name\)/);
-  assert.match(text, /form\.2=5/);
+  assert.match(text, /^Name \[form\.1\] is empty/m);
+  assert.match(text, /^Class \[form\.2\]=5$/m);
   assert.doesNotMatch(text, /Signature/);
   assert.match(text, /mail2/);
+});
+
+const ticks = (...labels) => setForm(emptyDesk(), labels.map((label, i) => ({ n: i + 1, label, kind: 'tick' })));
+const ticked = (desk) => Object.entries(desk.papers.form.blanks).filter(([, { value }]) => value === 'yes').map(([n]) => n).join();
+
+test('a change of mind between two opposites leaves one tick', () => {
+  for (const pair of [['Food: Vegetarian', 'Food: Non-vegetarian'], ['Veg', 'Non veg'], ['Gender: Female', 'Gender: Male'], ['Bus needed: Yes', 'Bus needed: No']]) {
+    assert.equal(ticked(read(read(ticks(...pair), 'form.1=yes'), 'form.2=yes')), '2', pair.join());
+    assert.equal(ticked(read(read(ticks(...pair), 'form.2=yes'), 'form.1=yes', 'form.2=yes')), '1', 'the old tick is only repeated');
+    assert.equal(ticked(read(ticks(...pair), 'form.1=yes', 'form.2=yes')), '2', 'the later of two new ones');
+  }
+});
+
+test('taking back one of two opposites ticks the other, unless both are ruled out', () => {
+  const veg = read(ticks('Food: Veg', 'Food: Non-veg'), 'form.1=yes');
+  assert.equal(ticked(read(veg, 'form.1=no')), '2');
+  assert.equal(ticked(read(veg, 'form.1=no', 'form.2=no')), '');
+  assert.equal(ticked(read(ticks('Food: Veg', 'Food: Non-veg'), 'form.1=no')), '', 'nothing was ticked before');
+  assert.equal(ticked(read(read(ticks('Subjects: Maths', 'Subjects: English'), 'form.1=yes'), 'form.1=no')), '');
+});
+
+test('squares that can be true together both stay ticked', () => {
+  for (const pair of [['Subjects: Maths', 'Subjects: English'], ['Bus needed: Yes', 'Hostel needed: No'], ['Food: Vegetarian', 'Allergy: Non-vegetarian']]) {
+    assert.equal(ticked(read(read(ticks(...pair), 'form.1=yes'), 'form.2=yes')), '1,2', pair.join());
+  }
+});
+
+test('a tick changed by hand is not cleared by speech', () => {
+  const desk = read(ticks('Food: Veg', 'Food: Non-veg'), 'form.1=yes');
+  desk.papers.form.hand = ['1'];
+  assert.equal(ticked(read(desk, 'form.2=yes')), '1,2');
 });
 
 test('the desk given to apply is never changed', () => {
@@ -140,7 +172,7 @@ test('the model is told which line comes next, counting lines typed by hand', ()
   const desk = read(emptyDesk(), 'note1.as=list', 'note1.1=milk');
   desk.papers.note1.hand.push('2');
   assert.match(describe(desk), /note1\.1=milk\nnote1\.2 is finished\nNext new line: note1\.3/);
-  assert.match(describe(desk), /Next new note or list: note2/);
+  assert.doesNotMatch(describe(emptyDesk()), /note|list/i, 'hidden, so the model is not told they exist');
 });
 
 test('a value that only grew is not shown as a correction', () => {
@@ -151,4 +183,32 @@ test('a value that only grew is not shown as a correction', () => {
   assert.equal(was('Call the plumber.', 'Call the plumber in the evening.'), undefined);
   assert.equal(was('5 kg atta', '50 kg atta'), '5 kg atta');
   assert.equal(was('Ravi', 'Priya'), 'Ravi');
+});
+
+test('code works out the date from the day that was named', () => {
+  const from = (today, days) => { for (const [said, date] of Object.entries(days)) assert.equal(dayOf(said, today), date, `"${said}" on ${today}`); };
+  from('2026-12-26', { // a Saturday
+    today: '2026-12-26', Tomorrow: '2026-12-27', 'day after tomorrow': '2026-12-28', 'in 10 days': '2027-01-05',
+    Friday: '2027-01-01', 'next friday': '2027-01-01', saturday: '2027-01-02', sunday: '2026-12-27', 'next sunday': '2027-01-03',
+  });
+  from('2026-12-25', { friday: '2027-01-01', 'this friday': '2027-01-01', 'next friday': '2027-01-01', monday: '2026-12-28' }); // a Friday: today would be called today
+  from('2026-12-22', { friday: '2026-12-25', 'next friday': '2027-01-01' }); // a Tuesday
+  from('2026-12-27', { 'next friday': '2027-01-01', 'next monday': '2026-12-28' }); // a Sunday
+  from('2026-12-28', { 'next monday': '2027-01-04', monday: '2027-01-04' }); // a Monday
+});
+
+test('a date by number is the next one there is, and an impossible one is nothing', () => {
+  assert.equal(dayOf('5 January', '2026-12-26'), '2027-01-05');
+  assert.equal(dayOf('30 dec', '2026-12-26'), '2026-12-30');
+  assert.equal(dayOf('26', '2026-12-26'), '2026-12-26');
+  assert.equal(dayOf('5', '2026-12-26'), '2027-01-05');
+  assert.equal(dayOf('31', '2027-02-10'), '2027-03-31');
+  assert.equal(dayOf('5 March 2027', '2026-12-26'), '2027-03-05');
+  assert.equal(dayOf('2026-12-31', '2026-12-26'), '2026-12-31');
+  for (const bad of ['31 february', '0', '45', '2026-02-31', 'soon', 'someday', '5 smarch', 'next', '']) assert.equal(dayOf(bad, '2026-12-26'), null, bad);
+});
+
+test('a line copied from the instructions, or a word for "nothing", is not an answer', () => {
+  for (const line of ['event1.what=<short title>', 'mail1.language=<a language they ask for>', 'event1.place=empty', 'event1.place=None']) assert.equal(parseLine(line), null, line);
+  assert.equal(parseLine('form.11=None').value, 'None', 'a form may well say none');
 });

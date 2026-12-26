@@ -302,16 +302,11 @@ test('when a second form is sent, the first one arriving late is ignored', async
   assert.deepEqual(papers().form.fields.map((f) => f.n), [9]);
 });
 
-test('a shopping list writes itself, and "nahi" fixes the amount', async (t) => {
-  const { session, value, papers, until } = await setup(t);
-  session.typing('grocery list, do litre doodh');
-  await until(() => value('note1', '1') === '2 litre doodh');
-  session.say('grocery list, do litre doodh, nahi, teen, aur paanch kilo atta.');
-  await until(() => papers().note1.blanks['1'].stage === 'ink');
-  assert.equal(value('note1', '1'), '3 litre doodh');
-  assert.equal(value('note1', '2'), '5 kilo atta');
-  assert.equal(value('note1', 'as'), 'list');
-  assert.deepEqual(Object.keys(papers()), ['note1']);
+test('lists and notes are hidden: asking for one puts nothing on the desk, and the email still works', async (t) => {
+  const { session, papers, until } = await setup(t);
+  session.say('grocery list, do litre doodh, aur paanch kilo atta. Note likho ki plumber ko bulana hai. Email Ravi about the fees.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  assert.deepEqual(Object.keys(papers()), ['mail1']);
 });
 
 test('a finished number does not swallow the date said after it', async (t) => {
@@ -447,4 +442,25 @@ test('a second form starts empty, instead of getting what was said for the first
   await until(() => value('form', '1') === 'Rohan Verma');
   await wait(60);
   assert.equal(value('form', '2'), undefined);
+});
+
+test('a day the model only names reaches the calendar as a date', async (t) => {
+  const { session, value, until } = await setup(t, { read: () => 'event1.what=Picnic\nevent1.when=next friday' });
+  session.say('agle Friday ko picnic');
+  await until(() => value('event1', 'when'));
+  assert.equal(value('event1', 'when'), '2027-01-01');
+});
+
+test('an email asks for the form only when a form was mentioned or is on the desk', async (t) => {
+  const read = () => 'mail1.to=Priya\nmail1.about=kal nahi aaungi\nmail1.attach=form';
+  const plain = await setup(t, { read });
+  plain.session.say('Priya ko email kar do ki main kal nahi aaungi, yeh information de do');
+  await plain.until(() => plain.papers().mail1?.blanks.to.stage === 'ink');
+  assert.equal(plain.value('mail1', 'attach'), undefined);
+  for (const words of ['yeh form Priya ko email kar do', 'यह फॉर्म Priya को email कर दो', 'ये फ़ॉर्म Priya को भेज दो', 'यह फार्म Priya को भेज दो']) {
+    const { session, value, papers, until } = await setup(t, { read });
+    session.say(words);
+    await until(() => papers().mail1?.blanks.to.stage === 'ink');
+    assert.equal(value('mail1', 'attach'), 'form', words);
+  }
 });

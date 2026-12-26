@@ -23,10 +23,9 @@ export function simpleReader(prompt) {
   const about = last(/(?:about|saying|that|ki) ([^.]+?)(?=,? (?:and|aur) |\.|, no wait|$)/g);
   if (mailing && about) out.push(`${mail}.about=${about.replace(/[\s,]+$/, '')}`);
   if (mailing && /form/i.test(said) && desk.includes('form.')) out.push(`${mail}.attach=form`);
-  const day = last(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*day\b/g);
-  const date = day && prompt.match(new RegExp(`${day}\\w* (\\d{4}-\\d{2}-\\d{2})`))?.[1];
+  const day = last(/\b((?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day)\b/g);
   const what = last(/(picnic|meeting|party|exam|appointment)/gi);
-  if (date && what) out.push(`${event}.what=${what[0].toUpperCase()}${what.slice(1)}`, `${event}.when=${date}`);
+  if (day && what) out.push(`${event}.what=${what[0].toUpperCase()}${what.slice(1)}`, `${event}.when=${day.toLowerCase()}`);
   const note = desk.match(/^(note\d+)\./m)?.[1] ?? 'note1';
   const COUNT = { ek: 1, do: 2, teen: 3, chaar: 4, paanch: 5, one: 1, two: 2, three: 3, four: 4, five: 5 };
   const count = (word) => COUNT[word.toLowerCase()] ?? word;
@@ -42,7 +41,7 @@ export function simpleReader(prompt) {
     out.push(`${note}.as=note`, `${note}.title=Note`, `${note}.1=${tidy.slice(0, 1).toUpperCase()}${tidy.slice(1)}.`);
   }
   if (/rehne do|forget the email/i.test(said) && desk.includes(`${mail}.`)) out.push(`drop ${mail}`);
-  for (const [, n, label] of desk.matchAll(/^form\.(\d+)(?:=.*?)? \(([^),]+)/gm)) {
+  for (const [, label, n] of desk.matchAll(/^(.+?) \[form\.(\d+)\]/gm)) {
     const word = { father: 'papa|father', mother: 'mummy|mother', class: 'class', phone: 'phone|number', aadhaar: 'aadhaar', address: 'address|pata' }[label.toLowerCase().match(/father|mother|class|phone|aadhaar|address/)?.[0]];
     const NUMBERS = { five: 5, six: 6, seven: 7, eight: 8 };
     let answer;

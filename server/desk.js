@@ -1,4 +1,5 @@
 // The papers on the desk, and every rule about what speech may change. Pure functions, no network.
+import { isTicked } from '../public/ink.js';
 
 const BLANKS = {
   mail: ['to', 'about', 'attach', 'language'],
@@ -15,13 +16,14 @@ export const emptyDesk = () => ({ papers: {} });
 
 /** One line from the model, or null when it is not a change we allow. */
 export function parseLine(line) {
-  const text = line.trim().replace(/^[-*]\s+/, '');
+  const text = line.trim().replace(/^[-*]\s+/, '').replace(/^[^=]*\[(form\.\d{1,3})\]/i, '$1'); // "Class [form.2]=6"
   const drop = text.match(/^drop\s+((?:mail|event|note)\d+)$/i) ?? text.match(/^drop\s+(note\d+)\.(\d{1,3})$/i);
   if (drop) return { drop: drop[1].toLowerCase(), ...(drop[2] && { line: drop[2] }) };
   const [, id, blank, value] = text.match(/^((?:mail|event|note)\d+|form)\.(\w+)\s*=\s*(.+)$/i)?.map((s) => s.trim()) ?? [];
   if (!value) return null;
   const kind = id.toLowerCase().replace(/\d+$/, '');
   if (!(['form', 'note'].includes(kind) && isLine(blank)) && !BLANKS[kind]?.includes(blank)) return null;
+  if (/^<.*>$/.test(value) || (kind !== 'form' && /^(?:empty|none|null)$/i.test(value))) return null; // copied from the instructions
   return { id: id.toLowerCase(), blank, value: value.slice(0, LONGEST) };
 }
 
@@ -32,12 +34,42 @@ export function setForm(desk, fields) {
 
 const plain = (s) => s.normalize('NFC').toLowerCase().replace(/[\s.,!?।]+/g, ' ').trim();
 
+const DAY_MS = 86_400_000;
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const isDate = (s) => { const day = new Date(`${s}T00:00:00Z`); return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(+day) && day.toISOString().startsWith(s); };
+
+/** The date of a day someone named, or null. The model only passes the name on: it gets dates wrong when it looks them up. */
+export function dayOf(said, today) {
+  const words = plain(said);
+  const start = new Date(`${today}T00:00:00Z`);
+  const plus = (days) => new Date(+start + days * DAY_MS).toISOString().slice(0, 10);
+  const count = { today: 0, tomorrow: 1, 'day after tomorrow': 2 }[words] ?? words.match(/^in (\d{1,3}) days?$/)?.[1];
+  if (count !== undefined) return plus(Number(count));
+
+  const [, which, name] = words.match(/^(?:(next|this|on) )?(\w+day)$/) ?? [];
+  if (WEEKDAYS.includes(name)) {
+    // "next" counts from the coming Monday. A bare weekday counts from tomorrow, because people call today "today".
+    const from = which === 'next' ? (8 - start.getUTCDay()) % 7 || 7 : 1;
+    return plus(from + (WEEKDAYS.indexOf(name) - start.getUTCDay() - from + 14) % 7);
+  }
+
+  const [, date, month, year] = words.match(/^(\d{1,2})(?: ([a-z]{3,9}))?(?: (\d{4}))?$/) ?? [];
+  if (!date) return isDate(words) ? words : null;
+  if (month && !MONTHS.includes(month.slice(0, 3))) return null;
+  for (let i = 0; i < 24; i++) { // the first such date from today on
+    const first = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i, 1));
+    const day = new Date(+first + (date - 1) * DAY_MS);
+    if (day.getUTCMonth() !== first.getUTCMonth() || day < start) continue; // 31 June, or gone by
+    if (month && MONTHS[day.getUTCMonth()] !== month.slice(0, 3)) continue;
+    if (!year || day.getUTCFullYear() === Number(year)) return day.toISOString().slice(0, 10);
+  }
+  return null;
+}
+
 function tidy(paper, blank, value) {
   if (blank === 'attach') return value.toLowerCase() === 'form' ? 'form' : null;
-  if (blank === 'when') {
-    const day = new Date(`${value}T00:00:00Z`);
-    return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(+day) && day.toISOString().startsWith(value) ? value : null;
-  }
+  if (blank === 'when') return isDate(value) ? value : null;
   if (blank === 'time') {
     const [, h, m] = value.match(/^([01]?\d|2[0-3]):([0-5]\d)$/) ?? [];
     return m ? `${h.padStart(2, '0')}:${m}` : null;
@@ -47,6 +79,27 @@ function tidy(paper, blank, value) {
   if (paper.kind !== 'form') return value;
   const field = paper.fields.find((f) => String(f.n) === blank);
   return field && !EMPTY_FOREVER.includes(field.kind) ? value : null;
+}
+
+const OPPOSITES = ['yes no', 'male female', 'boy girl'];
+/** Two squares of one question that cannot both be true, such as "Food: Veg" and "Food: Non-veg". */
+function areOpposites(a, b) {
+  const [[askA, isA], [askB, isB]] = [a, b].map((label) => { const at = label.lastIndexOf(':'); return [plain(label.slice(0, at + 1)), plain(label.slice(at + 1))]; });
+  const isNon = (x, y) => x !== y && x.replace(/^non[- ]?/, '') === y;
+  return askA === askB && (isNon(isA, isB) || isNon(isB, isA) || OPPOSITES.some((pair) => pair === `${isA} ${isB}` || pair === `${isB} ${isA}`));
+}
+
+/** The model often changes only one of two opposite squares, which leaves both ticked or neither. Code settles the other. */
+function settleOpposites(form, before, changes) {
+  const isOn = (paper, { n }) => isTicked(paper?.blanks[n]?.value ?? '');
+  const said = ({ n }) => changes.findLastIndex((c) => c.id === 'form' && c.blank === String(n));
+  const newest = (square) => (isOn(before, square) ? -1 : said(square));
+  const squares = form.fields.filter((f) => f.kind === 'tick');
+  for (const a of squares) for (const b of squares) {
+    if (!areOpposites(a.label, b.label) || form.hand.includes(String(a.n))) continue;
+    if (isOn(form, a) && isOn(form, b) && newest(a) < newest(b)) form.blanks[a.n] = { value: 'no' };
+    if (!isOn(form, a) && !isOn(form, b) && isOn(before, b) && said(a) < 0) form.blanks[a.n] = { value: 'yes' };
+  }
 }
 
 /** The desk as it stood at the last pause, plus one reading's changes. The desk given is not touched. */
@@ -84,6 +137,7 @@ export function apply(base, changes) {
     const old = paper.blanks[change.blank];
     if (!old || plain(old.value) !== plain(value)) paper.blanks[change.blank] = { value };
   }
+  if (papers.form && !papers.form.locked) settleOpposites(papers.form, base.papers.form, changes);
   return { papers };
 }
 
@@ -119,9 +173,10 @@ export function describe(desk) {
       for (const { n, label, kind, letters } of paper.fields) {
         if (!label || EMPTY_FOREVER.includes(kind)) continue;
         const value = paper.blanks[n]?.value;
-        const name = `(${label}${letters === 'Devanagari' ? ', in Hindi letters' : ''}${kind === 'tick' ? ', write yes to tick it' : ''})`;
-        if (paper.locked || paper.hand.includes(String(n))) lines.push(`form.${n} ${name} is finished`);
-        else lines.push(value ? `form.${n}=${value} ${name}` : `form.${n} ${name} is empty`);
+        // The name comes before the number, because the model is good at copying names and bad at matching numbers to them.
+        const how = `${letters === 'Devanagari' ? ' (in Hindi letters)' : ''}${kind === 'tick' ? ' (write yes to tick it)' : ''}`;
+        if (paper.locked || paper.hand.includes(String(n))) lines.push(`${label} [form.${n}] is finished`);
+        else lines.push(`${label} [form.${n}]${value ? `=${value}` : ' is empty'}${how}`);
       }
       continue;
     }
@@ -137,6 +192,6 @@ export function describe(desk) {
     for (const n of numbers) lines.push(paper.hand.includes(n) ? `${id}.${n} is finished` : `${id}.${n}=${paper.blanks[n].value}`);
     lines.push(`Next new line: ${id}.${Number(numbers.at(-1) ?? 0) + 1}`);
   }
-  lines.push(`Next new email: mail${next.mail}. Next new calendar entry: event${next.event}. Next new note or list: note${next.note}.`);
+  lines.push(`Next new email: mail${next.mail}. Next new calendar entry: event${next.event}.`);
   return lines.join('\n');
 }
