@@ -24,7 +24,11 @@ export const desk = {
 
 export const onChange = (run) => changed.add(run);
 export const refresh = () => changed.forEach((run) => run());
-export const tell = (message) => { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)); };
+export const tell = (message) => {
+  const send = () => socket.send(JSON.stringify(message));
+  if (socket?.readyState === WebSocket.OPEN) send();
+  else if (socket?.readyState === WebSocket.CONNECTING) socket.addEventListener('open', send, { once: true }); // a quick tap on a slow connection
+};
 export const sendSound = (samples) => { if (socket?.readyState === WebSocket.OPEN) socket.send(samples); };
 
 export function connect({ onMessage, onSound, onLost }) {
