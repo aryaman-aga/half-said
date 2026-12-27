@@ -1,13 +1,14 @@
 // One visitor: hears words, decides when to read them, and keeps the desk. Start here.
-import { apply, dayOf, emptyDesk, mark, parseLine, setForm } from './desk.js';
+import { apply, askedFor, dayOf, emptyDesk, leftOut, mark, parseLine, sendsThis, setForm, steady } from './desk.js';
 import { digitsIn, lastRun, Numbers, startsWithDigit } from './numbers.js';
-import { doubts, draftPrompt, mayAttach, namingPrompt, parseNames, readingPrompt } from './prompts.js';
+import { doubts, draftPrompt, isBorrowed, isForm, mayAttach, namingPrompt, parseNames, readingPrompt, wasSaid } from './prompts.js';
 
 const TIMES = {
   gap: 1200, // between two readings
   idle: 300, // no new word for this long is worth a reading
   hold: 1200, // a number hanging at a pause may go on
-  ask: 2000, // quiet before a missing answer is asked for
+  settle: 1700, // quiet before spoken words count as finished. People stop for breath in the middle of a sentence
+  ask: 2500, // quiet before a missing answer is asked for
   read: 6000, // Sarvam must answer a reading within this
   retry: 1000, // when the budget is used up
   carry: 5000, // words within this may go on with a number the last sentence ended in
@@ -26,6 +27,7 @@ const FULL_NUMBER = 10; // digits. Nothing longer is likely to follow
 const YEAR = /^(?:19|20)\d\d$/;
 const BUSY_TRIES = 5; // when Sarvam says there are too many requests
 const CORRECTION = /(?:^|\s)(?:nahi|nahin|nhi|no|wait|sorry|actually|matlab|balki|instead|ruko|नहीं|नही|मतलब|सॉरी|बल्कि|रुको)[,.]?\s+\S/iu;
+const JOINING = /^(?:(?:aur|and|ki|that|और|कि|की)[\s,.।]*)+$/i; // the start of something still to come
 const WORDS = /\S+/g;
 
 const PERSON = "(?:father|mother|parent|guardian|husband|wife|spouse|son|daughter|child|student|pupil|applicant|nominee|witness|papa|mummy|pita|mata|पिता|माता|पति|पत्नी|अभिभावक|आवेदक|छात्र|छात्रा|विद्यार्थी)(?:'s|’s)?";
@@ -62,7 +64,7 @@ export class Session {
   #before = ''; // everything already settled, long numbers hidden
   #unplaced = ''; // the part of it said when no form was on the desk
   #carry = ''; // digits the last settled words ended in, in case the next words go on
-  #last = { answer: '', changes: [] };
+  #last = { answer: '', changes: [] }; // and the words it answered
   #reading = null; // the one request in flight
   #startedAt = 0;
   #readText = '';
@@ -117,7 +119,7 @@ export class Session {
     this.#ear = null;
     await ear?.end();
     if (this.#gone.signal.aborted) return;
-    if (this.#partial.trim()) this.say(this.#partial);
+    if (this.#partial.trim()) this.say(this.#partial); else this.#consider();
     this.send({ type: 'stopped', why });
     this.onStop?.();
   }
@@ -174,31 +176,41 @@ export class Session {
   /** Decides whether the words so far are worth a reading now, later, or not yet. */
   #consider(quiet = false) {
     if (this.#gone.signal.aborted) return;
-    const settle = this.#finals.length > 0 && !this.#partial;
+    if (JOINING.test(this.#raw())) return;
+    const isQuiet = this.#finals.length > 0 && !this.#partial;
+    const held = isQuiet ? this.#pauseAt() - Date.now() : 0;
+    if (held > 0) this.#later('settle', held, () => this.#consider());
+    const settle = isQuiet && held <= 0;
     if (this.#reading) {
       if (this.#reading.settle || !settle) return; // it looks again when that one ends
       this.#reading.abort.abort();
       this.#reading = null;
     }
-    if (settle) {
-      const hanging = lastRun(this.#raw());
-      const held = this.#finalAt + this.times.hold - Date.now();
-      if (hanging && digitsIn(hanging).length < FULL_NUMBER && held > 0) return this.#later('read', held, () => this.#consider());
-      return this.#read(true);
-    }
+    if (settle) return this.#read(true);
     const words = this.#numbers.mask(this.#raw(), true);
     if (!words || words === this.#readText) return;
     let same = 0;
     while (same < words.length && words[same] === this.#readText[same]) same++;
     const fresh = words.slice(words.lastIndexOf(' ', same) + 1);
-    if (!quiet && (fresh.match(WORDS)?.length ?? 0) < NEW_WORDS && !CORRECTION.test(` ${fresh}`)) return;
+    if (!quiet && !isQuiet && (fresh.match(WORDS)?.length ?? 0) < NEW_WORDS && !CORRECTION.test(` ${fresh}`)) return;
     const early = this.#startedAt + this.times.gap - Date.now();
     if (early > 0) return this.#later('read', early, () => this.#consider(quiet));
     this.#read(false);
   }
 
+  /** When the finished sentences so far count as all they wanted to say. */
+  #pauseAt() {
+    if (this.#ear) return this.#finalAt + this.times.settle;
+    const hanging = lastRun(this.#raw()); // Enter was pressed, so only a number may still go on
+    return this.#finalAt + (hanging && digitsIn(hanging).length < FULL_NUMBER ? this.times.hold : 0);
+  }
+
+  /** What this page leaves to another one, by the name the person is told. */
+  #notHere(change) { return NOT_HERE[this.#page]?.[change.blank === 'attach' ? 'attach' : (change.id ?? change.drop).replace(/\d+$/, '')]; }
+
   async #read(settle) {
-    if (!this.budget.take('read')) return this.#later('read', this.times.retry, () => this.#consider(true));
+    const isRead = settle && this.#last.words === this.#numbers.mask(this.#raw()); // while they caught their breath
+    if (!isRead && !this.budget.take('read')) return this.#later('read', this.times.retry, () => this.#consider(true));
     clearTimeout(this.#timers.read);
     const raw = this.#raw();
     const words = this.#numbers.mask(raw, !settle);
@@ -207,30 +219,39 @@ export class Session {
     this.#startedAt = Date.now();
     this.#readText = words;
     const isStale = () => this.#reading !== reading || this.#gone.signal.aborted;
+    const on = (changes) => apply(this.#base, sendsThis(this.#base, askedFor(this.#base, changes, words), words));
+    const earlier = on(this.#last.changes);
+    const isWhole = !this.#partial; // a finished sentence is heard well enough to be believed at once
+    const show = (desk, now) => this.#show(isWhole ? desk : steady(desk, reading.shown, earlier, now));
     try {
       const messages = readingPrompt({ desk: this.#base, before: this.#before, words, last: this.#last.answer, asked: this.#asking.text, today: this.#day.today });
       const changes = [];
-      let elsewhere;
-      const answer = await this.#lines(messages, reading.abort.signal, (change) => {
+      const away = isRead ? this.#last.away : []; // what belongs on another page
+      const answer = isRead ? this.#last.answer : await this.#lines(messages, reading.abort.signal, (change) => {
         if (isStale()) return;
+        if (change.blank === 'about' && isForm(change.value)) Object.assign(change, { blank: 'attach', value: 'form' });
         if (change.blank === 'attach' && !mayAttach({ desk: this.#base, before: this.#before, words })) return;
-        const not = NOT_HERE[this.#page]?.[change.blank === 'attach' ? 'attach' : (change.id ?? change.drop).replace(/\d+$/, '')];
-        if (not) { elsewhere = not; return; }
+        if (this.#notHere(change)) { away.push(change); return; }
+        if (change.blank === 'address' && !wasSaid(change.value, words)) return;
+        if (change.value && isBorrowed(change.value, `${this.#before} ${words}`)) return;
         changes.push(change);
         // The lines still to come are taken from the last reading, so nothing blinks out while this one streams in.
-        this.#show(mark(reading.shown, apply(this.#base, [...this.#last.changes, ...changes])));
+        show(mark(reading.shown, on([...this.#last.changes, ...changes])), on(changes));
       });
       if (isStale()) return;
+      const kept = isRead ? this.#last.changes : leftOut(this.#base, this.#last.changes, changes);
+      changes.unshift(...kept);
       this.#reading = null;
       this.#failures = 0;
-      this.#last = { answer, changes };
-      const next = mark(reading.shown, apply(this.#base, changes), settle);
+      this.#last = { answer: isRead ? answer : [...kept.map((c) => `${c.id}.${c.blank}=${c.value}`), answer].join('\n'), changes, words, away };
+      const next = mark(reading.shown, on(changes), settle);
+      const elsewhere = askedFor(this.#base, away, words).map((change) => this.#notHere(change)).at(-1);
       if (settle) this.#settle(next, raw, words, reading.count);
       if (settle && elsewhere !== this.#elsewhere) {
         this.#elsewhere = elsewhere;
         this.send({ type: 'trouble', message: elsewhere ? `${elsewhere} have their own page. Open it from the front page.` : '' });
       }
-      this.#show(next);
+      show(next, next);
       this.#work();
     } catch (error) {
       if (isStale()) return;
@@ -242,7 +263,7 @@ export class Session {
       } else if (settle) {
         // Keep what is on screen as the answer, so one bad patch never loses the person's words.
         this.#failures = 0;
-        const kept = mark(this.#shown, apply(this.#base, this.#last.changes), true);
+        const kept = mark(this.#shown, on(this.#last.changes), true);
         this.#settle(kept, raw, words, reading.count);
         this.#show(kept);
         this.#work();
@@ -288,7 +309,7 @@ export class Session {
       if (seconds > 0) this.#early[id] = seconds;
       this.#firstAt.set(id, 0); // measured once
     }
-    if (this.#ear) this.#later('ask', this.times.ask, () => this.#ask());
+    if (this.#ear) this.#later('ask', this.#finalAt + this.times.ask - Date.now(), () => this.#ask());
   }
 
   #show(desk) {
@@ -321,7 +342,7 @@ export class Session {
       const { about, attach, language } = paper.blanks;
       const used = [about, attach, language].filter(Boolean);
       if (!(about || attach) || used.some((b) => b.stage === 'pencil')) continue;
-      const key = JSON.stringify(used.map((b) => b.value));
+      const key = JSON.stringify(used.map((b) => b.value.replace(/[\s.,।]+/g, ' ').trim())); // a full stop is no reason to write it again
       if (this.#drafts.get(id)?.key !== key) this.#draft(id, key, { about: about?.value, attach: Boolean(attach), language: language?.value });
     }
   }

@@ -37,12 +37,38 @@ export function connect({ onMessage, onSound, onLost }) {
   socket.onmessage = ({ data }) => {
     if (typeof data !== 'string') return onSound(new Int16Array(data));
     const m = JSON.parse(data);
-    if (m.type === 'desk') { desk.papers = m.papers; desk.early = m.early; }
-    if (m.type === 'draft') desk.drafts[m.id] = m.again ? { ...desk.drafts[m.id], done: false, failed: false } : m.failed ? { text: '', failed: true } : { text: m.text, done: m.done };
+    if (m.type === 'desk') { desk.papers = m.papers; desk.early = m.early; takeHeard(); }
+    if (m.type === 'draft') takeDraft(m);
     onMessage(m);
     refresh();
   };
   socket.onclose = onLost;
+}
+
+/** A letter written again replaces the old one when it is finished, so the text never blinks out and retypes itself. */
+function takeDraft({ id, again, failed, text, done }) {
+  const old = desk.drafts[id];
+  if (again) desk.drafts[id] = { ...old, done: false, failed: false, isOld: Boolean(old?.text) };
+  else if (failed) desk.drafts[id] = { text: '', failed };
+  else if (done || !old?.isOld) desk.drafts[id] = { text, done };
+}
+
+const taken = {}; // what was put in from speech, so that typing over it still wins
+/** A name or address that was said goes where a typed one would, once the sentence is over. */
+function takeHeard() {
+  for (const [id, { kind, blanks }] of Object.entries(desk.papers)) {
+    if (kind !== 'mail') continue;
+    const name = valueOf(id, 'to');
+    const take = (blank, put) => {
+      const { value, stage } = blanks[blank] ?? {};
+      if (!value) delete taken[`${id}.${blank}`];
+      if (stage !== 'ink' || taken[`${id}.${blank}`] === value) return;
+      taken[`${id}.${blank}`] = value;
+      put(value);
+    };
+    take('me', (me) => { desk.me = me; keep(ME, me); });
+    if (name.trim()) take('address', (address) => setAddress(name, address));
+  }
 }
 
 const heard = (id, blank) => desk.papers[id]?.blanks[blank];

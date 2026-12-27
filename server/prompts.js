@@ -4,12 +4,26 @@ import { describe, parseLine } from './desk.js';
 const FORM_WORD = /\bforms?\b|फ\u093C?[ॉाो]र्म/iu;
 /** An email can take the form along only if there is one, or they spoke of one. The real model adds it to plain emails too. */
 export const mayAttach = ({ desk, before, words }) => Boolean(desk.papers.form) || FORM_WORD.test(`${before} ${words}`);
+/** "Yeh form" is not a message. It says what goes with the email. */
+export const isForm = (about) => /^(?:\S+ )?form\.?$/i.test(about);
+/** The model once joined "ki" and "@example.com" into an address nobody has. Saaras writes a spoken address out in full. */
+export const wasSaid = (address, words) => words.toLowerCase().split(/\s+/).some((word) => word.replace(/^\W+|\W+$/g, '') === address.toLowerCase().replace(/\W+$/, ''));
+const EXAMPLE_NAMES = [ // as the model writes them, and as people may have said them
+  [/\bsunil\b/i, /s[ou]+n[ie]+l|स[ुू]न[िी]ल/i], [/\bmeena\b/i, /m[ie]+na|म[िी]ना/i], [/\bkabir\b/i, /kab[ie]+r|कब[िी]र/i],
+  [/\blata\b/i, /lat+a|लता/i], [/\bnair\b/i, /na[iy]y?a?r|ना[यइ]+र/i],
+];
+/** Now and then the real model answers with a name from EXAMPLES. A letter must never go to someone nobody mentioned. */
+export const isBorrowed = (value, said) => EXAMPLE_NAMES.some(([name, heard]) => name.test(value) && !heard.test(said));
+const NAME_WORD = /\bnaam\b|\bnames?\b|नाम|नेम/i;
+const ADDRESS_WORD = /@|\bat the rate\b|एट द रेट/i;
 
 /** The instructions. The model copies lines it is shown, so it sees only those that can apply now. */
-function reading({ hasForm, canAttach, canDrop }) {
+function reading({ hasForm, canAttach, canDrop, canSign, canAddress }) {
   const lines = [
     'mail1.to=<name of the person the email is for>',
-    "mail1.about=<what the email should say, in the speaker's own words>",
+    "mail1.about=<the message itself, in the speaker's own words>",
+    canAddress && 'mail1.address=<the email address they say, such as x@y.com>',
+    canSign && "mail1.me=<the speaker's own name, to sign the email>",
     canAttach && 'mail1.attach=form',
     'event1.what=<short title>',
     'event1.when=<the day, see rule 4>',
@@ -23,15 +37,18 @@ function reading({ hasForm, canAttach, canDrop }) {
     'To correct something already on the DESK, use its name there. Use a new name only for one more email or calendar entry.',
     'Write only what was said, and only the lines it needs. Never guess, and never fill a blank because it looks empty. Leave out a value they have not finished saying.',
     'event1.when is the day they named, in English, in one of these ways: today, tomorrow, day after tomorrow, in 3 days, friday, next friday, 5 january, 5. "kal" is tomorrow, "parso" is day after tomorrow, "agle Friday" is next friday, "5 tareekh" is 5. Never work out a date. If the day is not clear, leave it out.',
-    'Names in emails and calendar entries use English letters. Keep "sir", "ma\'am" and "ji". Leave out words like "to" and "ko".',
+    'People pause in the middle of a sentence. If NEW WORDS go on with an email or calendar entry that is on the DESK, by saying its message, a reason or what is still missing from it, add them there: "Friday ko calendar mein daal do", then "picnic hai", is one entry. A new email needs another person\'s name.',
+    'mail1.about is never the request itself: "Ravi ko email kar do" has no message yet.',
+    'NEW WORDS may be in Hindi letters. Names and places in emails and calendar entries always use English letters. Keep the whole name, with "sir", "ma\'am" or "ji" after it. Leave out words like "to" and "ko".',
+    'A calendar entry needs something that happens, such as a meeting. Only saying what the date is gives none.',
     'If they ask for the email in a certain language, add mail1.language= and that language.',
     'NUM1, NUM2 and so on stand for long numbers. Copy them exactly.',
-    'Keep the wording of YOUR LAST ANSWER wherever the person has not changed it.',
+    'Keep the wording of YOUR LAST ANSWER wherever the person has not changed it. If its last words turn out to begin something else, such as "aur Friday ko" before a calendar entry, take them out of the email.',
     'If QUESTION JUST ASKED is there, a short reply is the answer to it.',
     'Skip a shopping list, note or reminder they want kept for themselves, and never turn it into an email or a calendar entry. Write an email only when they ask to mail or message someone. An email may talk about shopping or anything else. Still write everything else in NEW WORDS.',
-    canAttach && 'mail1.attach=form only when they want the form itself sent.',
+    canAttach && 'mail1.attach=form when they want the form itself sent, as in "yeh form Ravi ko email kar do", and only then.',
     canDrop && '"rehne do", "cancel" or "mat karo" about something on the DESK means drop it. Never drop anything else.',
-    hasForm && 'For the form, match by meaning: "Papa ka naam" is the father\'s name. Copy the name and number of the blank from the DESK exactly, and use only blanks listed there. Mind which letters it asks for. Write numbers as digits. If they ask for today\'s date on the form, it is under TODAY.',
+    hasForm && 'For the form, match by meaning: "Papa ka naam" is the father\'s name. Copy the name and number of the blank from the DESK exactly, and use only blanks listed there. Write answers in English letters, unless the blank says (in Hindi letters). Write numbers as digits. If they ask for today\'s date on the form, it is under TODAY.',
   ];
   return `You keep a person's desk up to date while they talk. They mix Hindi and English, and they are often still in the middle of a sentence.
 
@@ -58,6 +75,9 @@ const EXAMPLES = [
     'mail1.to=Sunil ji\nmail1.about=rent bhej diya hai\nevent1.what=society meeting\nevent1.when=next monday'],
   ['mail1.to=Sunil ji\nmail1.about=rent bhej diya hai\nevent1.what=society meeting\nevent1.when=2026-03-09\nNext new email: mail2. Next new calendar entry: event2.', 'nahi Meena ji ko bhejo aur meeting Tuesday ko hai', 'mail1.to=Meena ji\nevent1.when=tuesday'],
   ['mail1.to=Sunil ji\nmail1.about=rent bhej diya hai\nevent1.what=society meeting\nevent1.when=2026-03-09\nNext new email: mail2. Next new calendar entry: event2.', 'mail rehne do', 'drop mail1'],
+  ['Next new email: mail1. Next new calendar entry: event1.', 'सुनील सर को ईमेल कर दो', 'mail1.to=Sunil sir'],
+  ['mail1.to=Sunil sir\nNext new email: mail2. Next new calendar entry: event1.', 'कि मैं सोमवार को लेट आऊँगा', 'mail1.about=मैं सोमवार को लेट आऊँगा'],
+  ['Name of student [form.41] is empty\nClass [form.42] is empty\nNext new email: mail1. Next new calendar entry: event1.', 'कबीर नायर क्लास नौ और यह form सुनील Sir को email कर दो', 'Name of student [form.41]=Kabir Nair\nClass [form.42]=9\nmail1.to=Sunil sir\nmail1.attach=form'],
 ].flatMap(([desk, words, answer]) => [
   { role: 'user', content: `TODAY:\n${dayInWords('2026-03-04')}\n\nDESK:\n${desk}\n\nNEW WORDS:\n${words}` },
   { role: 'assistant', content: answer },
@@ -89,6 +109,8 @@ export function readingPrompt({ desk, before, words, last: answer, today, asked 
     hasForm: Boolean(desk.papers.form),
     canAttach: mayAttach({ desk, before, words }),
     canDrop: Object.values(desk.papers).some((paper) => paper.kind !== 'form'),
+    canSign: NAME_WORD.test(words) && Object.values(desk.papers).some((paper) => paper.kind === 'mail'),
+    canAddress: ADDRESS_WORD.test(words),
   });
   return [{ role: 'system', content: system }, ...EXAMPLES, { role: 'user', content: parts.filter(Boolean).join('\n\n') }];
 }
@@ -106,7 +128,7 @@ const LETTERS = [ // without these the real model runs the letter into one line 
 ].flatMap(([language, facts, letter]) => [toWrite(language, facts), { role: 'assistant', content: letter }]);
 
 export function draftPrompt({ about, attach, language }) {
-  const isJustForm = attach && /^(?:\S+ )?form\.?$/i.test(about ?? ''); // "yeh form" says no more than the attachment does
+  const isJustForm = attach && isForm(about ?? '');
   const facts = [!isJustForm && about, attach && 'The form is attached to this email.'].filter(Boolean).join('. ');
   return [{ role: 'system', content: DRAFT }, ...LETTERS, toWrite(language || 'English', facts)];
 }
@@ -120,7 +142,7 @@ kind: one of
   name (a person's name), text, date, number (phone, pin code, amount, count), tick (a square to tick),
   id (Aadhaar, PAN, passport, bank account, card or other identity number),
   sign (signature or thumbprint), photo (where a photo is pasted), office (for office use only)
-letters: Devanagari if the form asks for Hindi there, otherwise Latin
+letters: Devanagari if everything printed there is in Hindi. Latin if any of it is in English, as on a form in both languages
 required: yes only if the form marks it as required, otherwise no
 question: a short, polite spoken question that asks for it, in LANGUAGE. A single "-" for sign, photo, office and id.
 

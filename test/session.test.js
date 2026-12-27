@@ -4,7 +4,7 @@ import { createSarvam } from '../server/sarvam.js';
 import { Budget, Session } from '../server/session.js';
 import { startFake } from './fake-sarvam.js';
 
-const TIMES = { gap: 10, idle: 15, hold: 60, ask: 40, read: 400, vad: 0 };
+const TIMES = { gap: 10, idle: 15, hold: 60, settle: 60, ask: 100, read: 400, vad: 0 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const newWords = (prompt) => prompt.split('NEW WORDS:\n').at(-1);
 
@@ -488,9 +488,143 @@ test('on the email page no email can wait for a form that is not there', async (
   assert.match(sent.find((m) => m.type === 'trouble').message, /^Forms have their own page/);
 });
 
+test('on the email page only a real date is sent elsewhere, also when the pause brings no new words', async (t) => {
+  const { fake, session, sent, papers, value, until } = await setup(t, { read: () => 'mail1.to=Ravi\nevent1.when=tomorrow' }, {}, 'email');
+  session.say('email Ravi, kal 10 tareekh hai');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  assert.ok(!sent.some((m) => m.type === 'trouble'), 'saying what day it is asks for nothing');
+  fake.read = () => 'mail1.to=Priya\nevent1.what=picnic\nevent1.when=friday';
+  session.typing('Priya ko, aur Friday ko picnic');
+  await until(() => value('mail1', 'to') === 'Priya');
+  await wait(20); // that reading ends, and the pause uses it again
+  session.say('Priya ko, aur Friday ko picnic');
+  await until(() => sent.some((m) => m.type === 'trouble'));
+  assert.match(sent.find((m) => m.type === 'trouble').message, /^Dates have their own page/);
+});
+
 test('on the date page an email is not started', async (t) => {
   const { session, sent, papers, value, until } = await setup(t, { read: () => 'mail1.to=Ravi\nevent1.what=picnic\nevent1.when=friday' }, {}, 'date');
   session.say('Friday ko picnic, Ravi ko email karo');
   await until(() => value('event1', 'what') === 'picnic' && sent.some((m) => m.type === 'trouble'));
   assert.deepEqual(Object.keys(papers()), ['event1']);
+});
+
+/** The microphone is on, so Saaras decides where a sentence is cut. */
+async function listening(t, options, more) {
+  const all = await setup(t, options, more);
+  await all.session.stop();
+  all.session.talk({ today: '2026-12-24', language: 'hi-IN' });
+  await all.until(() => all.fake.listeners.length === 1);
+  await wait(20);
+  return all;
+}
+
+test('a breath in the middle of a sentence does not cut it in two', async (t) => {
+  const { fake, papers, value, until, reads } = await listening(t);
+  fake.final('Ravi ko email kar do');
+  await until(() => value('mail1', 'to') === 'Ravi');
+  assert.notEqual(papers().mail1.blanks.to.stage, 'ink', 'it shows at once, but may still change');
+  fake.final('ki main kal nahi aaunga.');
+  await until(() => papers().mail1.blanks.about?.stage === 'ink');
+  assert.equal(newWords(reads().at(-1).prompt), 'Ravi ko email kar do ki main kal nahi aaunga.');
+});
+
+test('at the pause, words that were already read are not read again', async (t) => {
+  const { fake, papers, until, reads } = await listening(t);
+  fake.final('email Ravi about fees.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  assert.equal(reads().length, 1);
+});
+
+test('an address nobody said is not put on an email', async (t) => {
+  const { session, value, until } = await setup(t, { read: (p) => `mail1.to=Ravi\nmail1.address=${/Ravi@/.test(newWords(p)) ? 'ravi@example.com' : 'ki@example.com'}` });
+  session.say('Ravi ko email karo ki @example.com');
+  await until(() => value('mail1', 'to') === 'Ravi');
+  assert.equal(value('mail1', 'address'), undefined);
+  session.say('address hai, Ravi@example.com.');
+  await until(() => value('mail1', 'address') === 'ravi@example.com');
+});
+
+test('a card does not lose its title when the next reading gives only the day', async (t) => {
+  const { session, value, papers, until } = await setup(t, { read: (p) => (/calendar/.test(newWords(p)) ? 'event1.when=friday' : 'event1.what=Picnic\nevent1.when=friday') });
+  session.typing('Friday ko picnic');
+  await until(() => value('event1', 'what') === 'Picnic');
+  await wait(20); // the first reading ends
+  session.say('Friday ko picnic calendar mein daal do.');
+  await until(() => papers().event1?.blanks.when.stage === 'ink');
+  assert.equal(value('event1', 'what'), 'Picnic');
+});
+
+test('a card made from half a word never flashes by, and a real one still comes while they talk', async (t) => {
+  const { session, sent, papers, until, reads } = await setup(t, { read: (p) => {
+    const words = newWords(p);
+    return /picnic/.test(words) ? 'event1.what=Picnic\nevent1.when=friday' : /Fri/.test(words) ? 'mail2.to=Fri' : 'mail1.to=Ravi';
+  } });
+  session.typing('email Ravi');
+  await until(() => papers().mail1);
+  session.say('email Ravi.');
+  await until(() => papers().mail1.blanks.to.stage === 'ink');
+  const from = reads().length;
+  session.typing('Fri');
+  await until(() => reads().length > from);
+  await wait(20);
+  session.typing('Friday ko picnic');
+  await wait(60);
+  session.typing('Friday ko picnic calendar mein daal do');
+  await until(() => papers().event1);
+  assert.notEqual(papers().event1.blanks.what.stage, 'ink');
+  assert.ok(!sent.some((m) => m.type === 'desk' && m.papers.mail2));
+});
+
+test('a lone "aur" waits for what comes after it, and changes nothing by itself', async (t) => {
+  const { fake, papers, until, reads } = await listening(t);
+  fake.final('email Ravi about fees.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  const from = reads().length;
+  fake.final('और');
+  await wait(120);
+  assert.equal(reads().length, from);
+  fake.final('Friday ko picnic');
+  await until(() => papers().event1?.blanks.what.stage === 'ink');
+  assert.equal(newWords(reads().at(-1).prompt), 'और Friday ko picnic');
+});
+
+test('pressing Stop finishes at once, without waiting for a pause', async (t) => {
+  const { fake, session, papers, until } = await listening(t, {}, { times: { ...TIMES, settle: 5000 } });
+  fake.final('email Ravi about fees.');
+  await until(() => papers().mail1);
+  await wait(40); // the reading ends, and only the pause is left to wait for
+  assert.notEqual(papers().mail1.blanks.to.stage, 'ink');
+  await session.stop();
+  await until(() => papers().mail1.blanks.to.stage === 'ink');
+});
+
+test('"this form" as the message means the form goes with the email', async (t) => {
+  const { session, value, papers, until } = await setup(t, { read: () => 'mail1.to=Priya\nmail1.about=यह form' });
+  session.say('यह form Priya को email कर दो');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  assert.equal(value('mail1', 'attach'), 'form');
+  assert.equal(value('mail1', 'about'), undefined);
+});
+
+test('"isko bhej do" sends the form that is on the desk', async (t) => {
+  const { session, value, papers, until } = await setup(t, { read: () => 'mail1.to=Priya' });
+  session.form(FORM);
+  await until(() => papers().form);
+  session.say('Isko Priya ko bhej do');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  assert.equal(value('mail1', 'attach'), 'form');
+});
+
+test('a name from the examples is not written unless it was said', async (t) => {
+  let answer = 'mail1.to=Sunil sir\nmail1.about=kal chutti hai';
+  const { session, value, papers, until } = await setup(t, { read: () => answer });
+  session.say('kal chutti hai, email karo');
+  await until(() => papers().mail1?.blanks.about.stage === 'ink');
+  assert.equal(value('mail1', 'to'), undefined);
+  session.say('सुनिल सर को');
+  await until(() => value('mail1', 'to') === 'Sunil sir');
+  answer = 'event1.what=Examination\nevent1.when=friday';
+  session.say('Friday को एग्जामिनेशन calendar में डाल दो');
+  await until(() => value('event1', 'what') === 'Examination');
 });

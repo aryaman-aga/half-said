@@ -2,7 +2,7 @@
 import { isTicked } from '../public/ink.js';
 
 const BLANKS = {
-  mail: ['to', 'about', 'attach', 'language'],
+  mail: ['to', 'address', 'about', 'attach', 'language', 'me'],
   event: ['what', 'when', 'time', 'place'],
   note: ['title', 'as'], // and numbered lines
 };
@@ -70,6 +70,8 @@ export function dayOf(said, today) {
 function tidy(paper, blank, value) {
   if (blank === 'attach') return value.toLowerCase() === 'form' ? 'form' : null;
   if (blank === 'when') return isDate(value) ? value : null;
+  if (blank === 'address') return value.match(/^[\w.+-]+@[\w-]+(?:\.[\w-]+)+(?=\.?$)/)?.[0] ?? null; // half of one is no use
+  if (blank === 'about') return ` ${value} `.replace(/^\s+(?:ki|कि|की)(?=\s)/i, '').replace(/[\s,]+(?:aur|और)(?=\s+$)/i, '').trim() || null; // joining words, not the message
   if (blank === 'time') {
     const [, h, m] = value.match(/^([01]?\d|2[0-3]):([0-5]\d)$/) ?? [];
     return m ? `${h.padStart(2, '0')}:${m}` : null;
@@ -137,8 +139,36 @@ export function apply(base, changes) {
     const old = paper.blanks[change.blank];
     if (!old || plain(old.value) !== plain(value)) paper.blanks[change.blank] = { value };
   }
+  for (const [id, { blanks }] of Object.entries(papers)) {
+    const old = base.papers[id]?.blanks;
+    if (old?.address && old.address.value === blanks.address.value && !soundsSame(old.to?.value ?? '', blanks.to?.value ?? '')) delete blanks.address; // it was someone else's
+  }
   if (papers.form && !papers.form.locked) settleOpposites(papers.form, base.papers.form, changes);
   return { papers };
+}
+
+const CALENDAR = /calend[ae]r|कैले(?:ं|ण्|न्)डर/i;
+/** "Kal 8 tareekh hai" names a day but asks for nothing, so a new entry needs a title, or that they said calendar. */
+export const askedFor = (base, changes, words) => (CALENDAR.test(words) ? changes : changes.filter(({ id }) => !id?.startsWith('event')
+  || base.papers[id] || changes.some((c) => c.id === id && c.blank === 'what')));
+
+const SEND_THIS = /(?:^|\s)(?:isko|ise|this|it|इसको|इसे)(?=\s)/i;
+const SENDING = /(?:^|\s)(?:bhej|send|e?-?mail|भेज|ई?मेल)/i;
+/** "Isko Priya ko bhej do" with a form on the desk means the form. The real model misses it, and an example for it broke other sentences. */
+export function sendsThis(base, changes, words) {
+  if (!base.papers.form || !SEND_THIS.test(words) || !SENDING.test(words)) return changes;
+  const says = (id) => base.papers[id]?.blanks.about || changes.some((c) => c.id === id && (c.blank === 'about' || c.blank === 'attach'));
+  return [...changes, ...changes.filter((c) => c.blank === 'to' && !says(c.id)).map(({ id }) => ({ id, blank: 'attach', value: 'form' }))];
+}
+
+/** The last reading's changes that this one left out of a paper it goes on with. The real model often repeats only what is new. */
+export const leftOut = (base, last, changes) => last.filter((old) => old.blank && !base.papers[old.id]
+  && changes.some((c) => c.id === old.id) && !changes.some((c) => c.id === old.id && c.blank === old.blank));
+
+/** One more card waits until every reading given wants it, so half a word never makes one flash by. The first card comes at once. */
+export function steady(desk, shown, ...readings) {
+  const isFirst = Object.values(shown.papers).every((paper) => paper.kind === 'form');
+  return { papers: Object.fromEntries(Object.entries(desk.papers).filter(([id]) => isFirst || shown.papers[id] || readings.every(({ papers }) => papers[id]))) };
 }
 
 /** What is left of a name once spelling choices are taken out: Arav and Aarav both give "arv". */

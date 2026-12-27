@@ -1,5 +1,6 @@
 /* The desk. A bottle-green office mat: emails are blue inland letters, dates are tear-off calendar leaves, lists are yellow shop slips. */
 :root { --side: clamp(1rem, 3vw, 2.5rem); --gap: clamp(1rem, 2.5vw, 2.25rem); --talk: 7rem; }
+@media (prefers-reduced-motion: no-preference) { html, main > section { scroll-behavior: smooth; } }
 html { scroll-padding-bottom: calc(var(--talk) + 6rem); } /* clear of the strip and the form's own bar */
 body { min-height: 100dvh; display: flex; flex-direction: column; }
 
@@ -114,6 +115,7 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
 .card [data-stage=firm] { color: #3b424b; }
 .with { padding-top: .6rem; }
 .card > .foot { display: grid; gap: .6rem; padding-top: .6rem; }
+.card > .foot p { min-height: 1lh; } /* a message coming or going must not move the cards below */
 .card[data-dropped] > :not(h2, .foot) { display: none; }
 
 /* An email on its own page is a full letter, ruled like an inland letter card. */

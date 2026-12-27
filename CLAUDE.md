@@ -16,11 +16,13 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Independent review (24 Dec) | 15 problems found, all fixed. Server fixes have tests, browser fixes were checked by hand or by reading |
 | Tested with a real Sarvam key | **yes, by typing (25 Dec).** In the app: sample form read in 3.2 s, then form, email and calendar filled from one sentence, the email 3.1 s before it ended. `npm run check` passes. 105B readings take 0.1 to 0.2 s. 47 everyday sentences, some tried twice: 62 of 67 tries right. **26 Dec:** single tick sentences 24 of 24, corrections after a pause 10 of 12 (food all right, the misses were gender and bus) |
 | Lists and notes | **hidden (25 Dec)**: they failed 4 runs out of 4 on real 105B. The code and its tests are still there |
-| Tested with a real microphone, a real form or a real phone | **no** |
+| Real microphone | **once, on the version before 28 Dec** (the user's phone video). It was jumpy and got names wrong. Fixed on 28 Dec and replayed: same words and timing on the real models give one steady email, no jumps, nothing vanishing. Synthetic Bulbul speech into Saaras also works. **A person has not yet talked to the fixed version** |
+| Everyday sentences as the microphone writes them (28 Dec) | 40 of 43 right on real 105B, 19 of 32 before the fixes. The usual misses are spellings of names |
+| Tested with a real form or a real phone | **no** |
 | Git repo | public, [aryaman-aga/half-said](https://github.com/aryaman-aga/half-said), first commit 25 Dec |
 | Deployed | **yes (26 Dec): https://half-said.onrender.com**, on Render. Sample form, a corrected class and an email that switched from Ravi to Priya all worked there, by typing. The front page, **https://halfsaid.onrender.com**, opened the really sleeping app by itself after 14.5 s (tried once) |
 
-**Next:** talk to the real app with a microphone, then try ten real form photos.
+**Next:** talk to the fixed app with a microphone, then try ten real form photos.
 
 **Not built:** moving a blank by dragging, a recording to watch while queueing, PDF files as input, printing only the answers.
 
@@ -70,6 +72,11 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 
 - **One engine for everything:** a form box, an email's "To" line and a line on a list are all blanks that speech fills.
 - **Each reading covers the words since the last pause and returns only changes.** Plain code reapplies them to the desk as it stood at that pause. A full list every time was dropped: it gets slower as the form grows, and one missed line would delete a paper.
+- **Spoken words settle after 1.7 s of quiet** (`TIMES.settle`), not at each finished piece from Saaras, which ends one at every breath. Enter still settles at once.
+- **Nothing on screen may come and go.** A further card needs two readings that agree (`steady`), details the model leaves out are kept (`leftOut`), and an old letter stays until the new one is finished (`takeDraft`).
+- **Your name and an email address can be said.** A heard address must appear whole in the words (`wasSaid`), and its card says "Check the address".
+- **A new calendar entry needs a title or the word "calendar"** (`askedFor`), so "kal 8 tareekh hai" makes none.
+- **"Isko Priya ko bhej do" sends the form, by code** (`sendsThis`). An example for it made "jagah ko kar do Rajasthan" fail 5 times in 12.
 - **The model never gives positions on a form.** Code finds and numbers the boxes, the model only names the numbers.
 - **The front page tells one story:** fill the form, then email it. A date comes after, as an extra. Mentor feedback on 25 Dec: stay niche.
 - **One page file, three uses (27 Dec, asked for by the user).** `which.js` puts `data-for` on the page and the styles, words and example follow it. The form page keeps the whole story, with its email and dates. The email and date pages make only their own kind.
@@ -100,10 +107,14 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **The connection takes about half a second to open on the live site.** `tell` holds messages until then. It used to drop them, so a quick tap on "Use a sample form" waited forever. Localhost hides this.
 - **Real 105B mixes up lists and notes.** It answered `note1.as=3 litre doodh ; 3 kilo atta` for a list and `note1.as=list` for a note, so `as` is dropped or wrong and list lines are lost. The stand-in never does this, so `npm test` cannot catch it.
 - **Real 105B is bad at looking things up, good at copying.** It put "Friday" on the wrong date 5 times in 6, and mixed up box numbers. So it only names the day and `dayOf` works out the date, and it copies "Father's name [form.3]" with the name first. A bare weekday is the next one, never today. "Agle Friday" is the Friday of next week.
+- **The microphone gives Hindi letters, in short pieces.** Typed English letters hide most faults, so try prompts in Devanagari and with pauses inside the sentence.
+- **Document AI's print of a form in both languages made Gemma ask for Hindi answers**, 6 times out of 6. The naming prompt now says Hindi only if everything there is in Hindi. Without the print it never happened, so test with it.
+- **Still copies example names now and then** ("Sunil sir" once appeared from nowhere). `isBorrowed` drops them unless they were said. A new name in `EXAMPLES` must be added to `EXAMPLE_NAMES`.
+- **The day rule must stay number 4** in `reading()`, because the line above it says "see rule 4".
 - **Real 105B copies whatever the prompt shows it.** Example names landed on real forms, "drop mail1" deleted good emails, plain emails asked for a form. So `reading()` shows only lines that can apply now, examples are earlier chat turns with blanks numbered from 41, and `mayAttach` checks that a form was mentioned.
 - **Changing one prompt rule moves others.** Try everyday sentences on the real model several times each, once is not enough. More than about 55 calls a minute gives errors that look like wrong answers.
 - **"nahi" makes 105B take back its own last answer.** Shown "Non-vegetarian=yes" as YOUR LAST ANSWER, it heard "nahi, non veg" and wrote no. So `withoutTicks` leaves ticks out of it. Test corrections the way the app reads them: said before, a live reading, then the pause. Single readings passed 48 of 48 while the app was wrong.
-- **Still wrong at times:** "nahi, ladka hai" also ticks an unrelated "Bus needed: No", and "bus chahiye" once ticked No (both marked red). "Isko Priya ko bhej do" may miss the form unless they say "form", and "Email Meena ko bhejna" after a pause makes a second email instead of changing the first. A calendar entry loses its name at the pause ("Friday ko picnic calendar mein daal do", 12 of 12 tries on 27 Dec): shown its last answer, the model repeats only the date.
+- **Still wrong at times:** "nahi, ladka hai" also ticks an unrelated "Bus needed: No", and "bus chahiye" once ticked No (both marked red). "Email Meena ko bhejna" after a pause makes a second email unless they say "nahi" first. "Priya" in Hindi letters can come out as "Prachi". An email that sends the form sometimes mentions the student's name too.
 - **Turning thinking off on `sarvam-105b` is `reasoning_effort: 'none'`,** in lower case. The docs say `None`, which fails. We use `sarvam-105b-conversations`: it did as well and is faster.
 - **The key goes in `.env`, never `.env.example`.** The example file is published.
 - **Sarvam 105B: 60 requests a minute for the whole account** on pay-as-you-go. One live talker can use most of it, so one person talks at a time.
@@ -114,7 +125,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Gmail refuses a long link:** 8,173 characters worked and about 9,000 gave an error page. Over 8,000, `gmailLink` leaves the text out and the page says to copy it.
 - **`.claude/launch.json` is in the repo.** Changing it to try something shows up in `git status`.
 - **Numbers side by side:** 10 or 12 digits in groups are one number, otherwise a piece of 6 digits or more stands alone. "500, 2000, 3000" still becomes one placeholder, and comes back as said.
-- **Still visible to the model:** the first digits of a number said in pieces with pauses over 1.2 s, until 6 digits have been said.
+- **Still visible to the model:** the first digits of a number said in pieces with pauses over 1.7 s (1.2 s when typed), until 6 digits have been said.
 - **A form coming or going must abort the reading in flight** (`#readAgain`), or answers land on the wrong form.
 - **The page's CSP blocks inline styles.** Use classes, or set `.style` from a script.
 - **A hidden browser tab gets no animation frames and no focus events, and `image.decode()` stalls.** Never wait on frames or focus alone. In the built-in browser, take a screenshot to wake the page.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, describe, emptyDesk, mark, parseLine, setForm, dayOf } from '../server/desk.js';
+import { apply, askedFor, describe, emptyDesk, leftOut, mark, parseLine, setForm, dayOf, sendsThis } from '../server/desk.js';
 
 const read = (base, ...lines) => apply(base, lines.map(parseLine).filter(Boolean));
 const value = (desk, id, blank) => desk.papers[id]?.blanks[blank]?.value;
@@ -211,4 +211,52 @@ test('a date by number is the next one there is, and an impossible one is nothin
 test('a line copied from the instructions, or a word for "nothing", is not an answer', () => {
   for (const line of ['event1.what=<short title>', 'mail1.language=<a language they ask for>', 'event1.place=empty', 'event1.place=None']) assert.equal(parseLine(line), null, line);
   assert.equal(parseLine('form.11=None').value, 'None', 'a form may well say none');
+});
+
+test('an address must be whole, and goes when the email is for someone else', () => {
+  const base = read(emptyDesk(), 'mail1.to=Ravi sir', 'mail1.address=Ravi@Example.com.');
+  assert.equal(value(base, 'mail1', 'address'), 'Ravi@Example.com');
+  assert.equal(value(read(base, 'mail1.address=@example.com'), 'mail1', 'address'), 'Ravi@Example.com');
+  assert.equal(value(read(base, 'mail1.to=Priya'), 'mail1', 'address'), undefined);
+  assert.equal(value(read(base, 'mail1.address=priya@example.com', 'mail1.to=Priya'), 'mail1', 'address'), 'priya@example.com');
+  assert.equal(value(read(base, 'mail1.to=Ravee Sir'), 'mail1', 'address'), 'Ravi@Example.com');
+});
+
+test('what a reading leaves out of a paper just begun still holds, but a paper it does not mention goes', () => {
+  const lines = (...text) => text.map(parseLine);
+  const last = lines('event1.what=picnic', 'event1.when=friday', 'mail1.to=Ravi');
+  assert.deepEqual(leftOut(emptyDesk(), last, lines('event1.when=saturday')), lines('event1.what=picnic'));
+  assert.deepEqual(leftOut(emptyDesk(), last, lines('drop event1')), []);
+  assert.deepEqual(leftOut(read(emptyDesk(), 'event1.what=party'), last, lines('event1.when=saturday')), [], 'a paper from before the pause has its own answers');
+});
+
+test('a message does not begin with "ki" or end with "aur"', () => {
+  const about = (text) => value(read(emptyDesk(), `mail1.about=${text}`), 'mail1', 'about');
+  assert.equal(about('की मैं कल नहीं आऊँगा, और'), 'मैं कल नहीं आऊँगा');
+  assert.equal(about('ki kal chutti hai aur'), 'kal chutti hai');
+  assert.equal(about('kiraya aur bijli'), 'kiraya aur bijli');
+  assert.equal(about('कि'), undefined);
+});
+
+test('a day alone is no calendar entry, unless they said calendar', () => {
+  const lines = (...text) => text.map(parseLine);
+  const day = lines('mail1.to=Ravi', 'event1.when=2026-12-28', 'event1.time=10:00');
+  assert.deepEqual(askedFor(emptyDesk(), day, 'और कल 10 तारीख है'), lines('mail1.to=Ravi'));
+  for (const words of ['Friday ko calendar mein daal do', 'Friday को कैलेंडर में डाल दो']) assert.deepEqual(askedFor(emptyDesk(), day, words), day);
+  const titled = [...day, ...lines('event1.what=Picnic')];
+  assert.deepEqual(askedFor(emptyDesk(), titled, 'Friday ko picnic'), titled);
+  assert.deepEqual(askedFor(read(emptyDesk(), 'event1.what=Picnic'), day, 'nahi, Monday'), day);
+});
+
+test('"isko bhej do" sends the form on the desk, unless the email says something else', () => {
+  const lines = (...text) => text.map(parseLine);
+  const to = lines('mail1.to=Priya');
+  const withForm = setForm(emptyDesk(), [{ n: 1, label: 'Name', kind: 'name', letters: 'Latin', required: false }]);
+  const attached = [...to, { id: 'mail1', blank: 'attach', value: 'form' }];
+  for (const words of ['Isko Priya ko bhej do', 'इसको प्रिया को भेज दो', 'इसे Priya को email कर दो', 'send this to Priya']) assert.deepEqual(sendsThis(withForm, to, words), attached, words);
+  assert.deepEqual(sendsThis(withForm, to, 'Priya ko email kar do'), to);
+  assert.deepEqual(sendsThis(emptyDesk(), to, 'Isko Priya ko bhej do'), to, 'no form to send');
+  const says = lines('mail1.to=Priya', 'mail1.about=kal chutti hai');
+  assert.deepEqual(sendsThis(withForm, says, 'isko bhej do ki kal chutti hai'), says);
+  assert.deepEqual(sendsThis(read(withForm, 'mail1.to=Ravi', 'mail1.about=kal chutti hai'), to, 'nahi, isko Priya ko bhej do'), to, 'this is the letter already written');
 });

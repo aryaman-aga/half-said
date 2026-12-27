@@ -47,8 +47,17 @@ function build(id, kind) {
   if (kind === 'note') prepareNote(card, id);
   $('#kept').before(card);
   cards.set(id, card);
-  if (!box.contains(document.activeElement) || hint.contains(document.activeElement)) requestAnimationFrame(() => card.scrollIntoView({ block: 'nearest' }));
   return card;
+}
+
+/** Brings the card being spoken about into sight, but never moves one that is in use. */
+function follow(card, id) {
+  const said = JSON.stringify(Object.values(desk.papers[id].blanks).map((blank) => blank.value));
+  if (card.dataset.said === said) return;
+  const isNew = card.dataset.said === undefined;
+  card.dataset.said = said;
+  const isInUse = box.contains(document.activeElement) && !hint.contains(document.activeElement);
+  if (!isInUse && (isNew || !box.matches(':hover'))) requestAnimationFrame(() => card.scrollIntoView({ block: 'nearest' }));
 }
 
 /** Rebuilds the bottom of a card only when what it says has changed, so a button never vanishes under a finger. */
@@ -256,7 +265,7 @@ function paintFoot(card, id, kind) {
   if (kind === 'event') {
     if (!wait && !valueOf(id, 'what')) wait = 'Say or type what it is.';
     if (!wait && !valueOf(id, 'when')) wait = 'Say or pick a day.';
-    return foot(card, wait, wait && make('p', { textContent: wait }), make('div', { className: 'row' },
+    return foot(card, wait, make('p', { textContent: wait }), make('div', { className: 'row' },
       button('Open Google Calendar', () => handOverEvent(id), { disabled: Boolean(wait) }),
       button('Another calendar', () => handOverEvent(id, true), { className: 'quiet', disabled: Boolean(wait) }), aside));
   }
@@ -267,8 +276,9 @@ function paintFoot(card, id, kind) {
   if (!wait && !isReady) wait = valueOf(id, 'about') || valueOf(id, 'attach') ? 'Writing…' : 'Say or type what it is about.';
   if (!wait && needsForm && !hasForm()) wait = 'Add the form first.';
   const label = needsForm ? 'Check the form' : hasGmail ? 'Open in Gmail' : 'Open my mail app';
-  const note = wait || (needsForm || to ? '' : 'No address yet. You can add it before you press Send.');
-  foot(card, `${label}|${wait}|${note}|${isFailed}`, note && make('p', { textContent: note }), make('div', { className: 'row' },
+  const isHeard = to && to === desk.papers[id].blanks.address?.value;
+  const note = wait || (needsForm ? '' : !to ? 'No address yet. Say it, type it, or add it before you press Send.' : isHeard ? 'Check the address. It was heard, not typed.' : '');
+  foot(card, `${label}|${wait}|${note}|${isFailed}`, make('p', { textContent: note }), make('div', { className: 'row' },
     button(label, () => (needsForm ? checkForm() : hasGmail ? openGmail(id) : handOverMail(id)), { disabled: Boolean(wait), className: needsForm ? 'quiet' : '' }), // the form has the main button until it is checked
     hasGmail && !needsForm && button('Open my mail app', () => handOverMail(id), { disabled: Boolean(wait), className: 'quiet' }),
     isFailed && button('Try again', () => { delete desk.drafts[id]; tell({ type: 'redraft', id }); paint(); }, { className: 'quiet' }), aside));
@@ -329,6 +339,7 @@ export function paint() {
     }
     setStamp(card, isLocked(id));
     paintFoot(card, id, kind);
+    follow(card, id);
   }
   hint.hidden = cards.size > 0;
 }
