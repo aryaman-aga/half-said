@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, askedFor, describe, emptyDesk, leftOut, mark, parseLine, setForm, dayOf } from '../server/desk.js';
+import { apply, goOn, describe, emptyDesk, leftOut, mark, parseLine, setForm, dayOf } from '../server/desk.js';
 
 const read = (base, ...lines) => apply(base, lines.map(parseLine).filter(Boolean));
 const value = (desk, id, blank) => desk.papers[id]?.blanks[blank]?.value;
@@ -241,9 +241,45 @@ test('a message does not begin with "ki" or end with "aur"', () => {
 test('a day alone is no calendar entry, unless they said calendar', () => {
   const lines = (...text) => text.map(parseLine);
   const day = lines('mail1.to=Ravi', 'event1.when=2026-12-28', 'event1.time=10:00');
-  assert.deepEqual(askedFor(emptyDesk(), day, 'और कल 10 तारीख है'), lines('mail1.to=Ravi'));
-  for (const words of ['Friday ko calendar mein daal do', 'Friday को कैलेंडर में डाल दो']) assert.deepEqual(askedFor(emptyDesk(), day, words), day);
+  assert.deepEqual(goOn(emptyDesk(), day, 'और कल 10 तारीख है'), lines('mail1.to=Ravi'));
+  for (const words of ['Friday ko calendar mein daal do', 'Friday को कैलेंडर में डाल दो']) assert.deepEqual(goOn(emptyDesk(), day, words), day);
   const titled = [...day, ...lines('event1.what=Picnic')];
-  assert.deepEqual(askedFor(emptyDesk(), titled, 'Friday ko picnic'), titled);
-  assert.deepEqual(askedFor(read(emptyDesk(), 'event1.what=Picnic'), day, 'nahi, Monday'), day);
+  assert.deepEqual(goOn(emptyDesk(), titled, 'Friday ko picnic'), titled);
+  assert.deepEqual(goOn(read(emptyDesk(), 'event1.what=Picnic'), day, 'nahi, Monday'), day);
+});
+
+test('after a pause an email goes on, until someone else or another email is named', () => {
+  const base = read(emptyDesk(), 'mail1.to=Ravi sir', 'mail1.about=kal nahi aaunga');
+  const next = (words, ...lines) => apply(base, goOn(base, lines.map(parseLine), words));
+  const about = (desk) => value(desk, 'mail1', 'about');
+  assert.equal(about(next('plumber aayega', 'mail1.about=plumber aayega')), 'kal nahi aaunga. plumber aayega');
+  assert.equal(about(next('plumber aayega', 'mail1.about=kal nahi aaunga plumber')), 'kal nahi aaunga. plumber aayega'); // its copy lost a word
+  assert.equal(about(next('plumber aayega', 'mail2.to=Ravi', 'mail2.about=plumber aayega')), 'kal nahi aaunga. plumber aayega');
+  assert.equal(about(next('theek hai', 'mail1.about=kal nahi aaunga')), 'kal nahi aaunga');
+  assert.equal(about(next('plumber aayega', 'mail2.about=plumber aayega', 'mail1.about=kal nahi aaunga')), 'kal nahi aaunga. plumber aayega');
+  assert.equal(about(next('nahi, Priya ko', 'mail1.to=Priya', 'mail1.about=kal nahi aaunga')), 'kal nahi aaunga');
+  assert.equal(value(next('Priya ko email karo ki fees do', 'mail2.to=Priya', 'mail2.about=fees do'), 'mail2', 'to'), 'Priya');
+  const told = next('aur client ko bhi bata dijiyega ki demo Monday ko hai', 'mail2.to=client', 'mail2.about=demo Monday ko hai');
+  assert.deepEqual([Object.keys(told.papers), value(told, 'mail1', 'to')], [['mail1'], 'Ravi sir']);
+  assert.match(about(told), /client ko bhi bata dijiyega ki demo Monday ko hai$/);
+  assert.equal(value(next('client ko email kar dijiye ki demo hai', 'mail2.to=client'), 'mail2', 'to'), 'client');
+  assert.equal(value(next('ek aur email Ravi sir ko, fees do', 'mail2.to=Ravi sir', 'mail2.about=fees do'), 'mail2', 'about'), 'fees do');
+});
+
+test('a meeting said inside an email is part of it, unless they say calendar', () => {
+  const base = read(emptyDesk(), 'mail1.to=Ravi sir', 'mail1.about=kal nahi aaunga');
+  const lines = ['event1.what=meeting', 'event1.when=2026-12-30'].map(parseLine);
+  assert.deepEqual(goOn(base, lines, 'meeting parso kar dijiye'), [{ id: 'mail1', blank: 'about', value: 'kal nahi aaunga. meeting parso kar dijiye' }]);
+  assert.deepEqual(goOn(base, lines, 'parso meeting calendar mein daal do'), lines);
+  const form = read(emptyDesk(), 'mail1.to=Priya', 'mail1.attach=form'); // no message is being said
+  assert.deepEqual(goOn(form, lines, 'parso meeting hai'), lines);
+});
+
+test('a long message is not cut off, and the model sees only its end', () => {
+  const long = `${'bahut lambi baat '.repeat(60)}aur gift bhej diya hai`;
+  const desk = read(emptyDesk(), 'mail1.to=Ravi', `mail1.about=${long}`);
+  assert.equal(value(desk, 'mail1', 'about'), long);
+  const shown = describe(desk).match(/about=(.*)/)[1];
+  assert.ok(shown.startsWith('…') && shown.endsWith('gift bhej diya hai') && shown.length < 310);
+  assert.equal(value(apply(desk, goOn(desk, [parseLine(`mail1.about=${shown}`)], 'theek hai')), 'mail1', 'about'), long);
 });

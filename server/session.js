@@ -1,7 +1,8 @@
 // One visitor: hears words, decides when to read them, and keeps the desk. Start here.
-import { apply, askedFor, dayOf, emptyDesk, leftOut, mark, parseLine, setForm, steady } from './desk.js';
+import { apply, dayOf, emptyDesk, goOn, isStillSaid, leftOut, mark, openLetter, parseLine, setForm, steady } from './desk.js';
+import { asHeard, closing, latin } from './names.js';
 import { digitsIn, lastRun, Numbers, startsWithDigit } from './numbers.js';
-import { doubts, draftPrompt, isBorrowed, isForm, mayAttach, namingPrompt, parseNames, readingPrompt, wasSaid, withForm } from './prompts.js';
+import { doubts, draftPrompt, isBorrowed, isForm, mayAttach, maySign, namesLanguage, namingPrompt, parseNames, readingPrompt, wasSaid, withForm } from './prompts.js';
 
 const TIMES = {
   gap: 1200, // between two readings
@@ -26,6 +27,7 @@ const DOUBT = 0.6;
 const FULL_NUMBER = 10; // digits. Nothing longer is likely to follow
 const YEAR = /^(?:19|20)\d\d$/;
 const BUSY_TRIES = 5; // when Sarvam says there are too many requests
+const DRAFT_TRIES = 12; // about half a minute, by when an older request no longer counts
 const CORRECTION = /(?:^|\s)(?:nahi|nahin|nhi|no|wait|sorry|actually|matlab|balki|instead|ruko|नहीं|नही|मतलब|सॉरी|बल्कि|रुको)[,.]?\s+\S/iu;
 const JOINING = /^(?:(?:aur|and|ki|that|और|कि|की)[\s,.।]*)+$/i; // the start of something still to come
 const WORDS = /\S+/g;
@@ -78,6 +80,7 @@ export class Session {
   #gone = new AbortController();
   #ear = null;
   #day = { today: '', language: 'hi-IN' };
+  #speaker = ''; // who they said they are, for an email they ask for later
   #page = 'form'; // or email or date. The form page takes all three
   #elsewhere; // what they were last told belongs on another page
   talking = false;
@@ -221,33 +224,40 @@ export class Session {
     this.#startedAt = Date.now();
     this.#readText = words;
     const isStale = () => this.#reading !== reading || this.#gone.signal.aborted;
-    const on = (changes) => apply(this.#base, withForm(askedFor(this.#base, changes, words), { desk: this.#base, words }));
+    const isAway = (change) => this.#notHere(change) !== undefined;
+    const isAwayMail = (change) => isAway(change) && !change.id?.startsWith('event'); // a date on the email page may still be part of the message
+    const wanted = (changes) => this.#signed(goOn(this.#base, changes.filter((change) => !isAwayMail(change)), words));
+    const on = (changes) => apply(this.#base, withForm(wanted(changes).filter((change) => !isAway(change)), { desk: this.#base, words }));
     const earlier = on(this.#last.changes);
     const isWhole = !this.#partial; // a finished sentence is heard well enough to be believed at once
     const show = (desk, now) => this.#show(isWhole ? desk : steady(desk, reading.shown, earlier, now));
     try {
-      const messages = readingPrompt({ desk: this.#base, before: this.#before, words, last: this.#last.answer, asked: this.#asking.text, today: this.#day.today });
+      const messages = readingPrompt({ desk: this.#base, before: this.#before, words, last: this.#lastAnswer(words), asked: this.#asking.text, today: this.#day.today });
       const changes = [];
-      const away = isRead ? this.#last.away : []; // what belongs on another page
       const answer = isRead ? this.#last.answer : await this.#lines(messages, reading.abort.signal, (change) => {
         if (isStale()) return;
         if (change.blank === 'about' && isForm(change.value)) Object.assign(change, { blank: 'attach', value: 'form' });
         if (change.blank === 'attach' && !mayAttach({ desk: this.#base, before: this.#before, words })) return;
-        if (this.#notHere(change)) { away.push(change); return; }
         if (change.blank === 'address' && !wasSaid(change.value, words)) return;
+        if (change.blank === 'me' && !maySign(words)) return;
+        if (change.blank === 'language' && !namesLanguage(words)) return;
+        if (change.blank === 'about' && !closing(words).said) return;
         if (change.value && isBorrowed(change.value, `${this.#before} ${words}`)) return;
+        change = asHeard(change, { desk: this.#base, words });
         changes.push(change);
         // The lines still to come are taken from the last reading, so nothing blinks out while this one streams in.
         show(mark(reading.shown, on([...this.#last.changes, ...changes])), on(changes));
       });
       if (isStale()) return;
-      const kept = isRead ? this.#last.changes : leftOut(this.#base, this.#last.changes, changes);
+      const kept = isRead ? this.#last.changes : leftOut(this.#base, this.#last.changes, changes)
+        .filter((change) => change.blank !== 'about' || isStillSaid(change.value, closing(words).said));
       changes.unshift(...kept);
       this.#reading = null;
       this.#failures = 0;
-      this.#last = { answer: isRead ? answer : [...kept.map((c) => `${c.id}.${c.blank}=${c.value}`), answer].join('\n'), changes, words, away };
+      this.#last = { answer: isRead ? answer : [...kept.map((c) => `${c.id}.${c.blank}=${c.value}`), answer].join('\n'), changes, words };
       const next = mark(reading.shown, on(changes), settle);
-      const elsewhere = askedFor(this.#base, away, words).map((change) => this.#notHere(change)).at(-1);
+      const elsewhere = [...changes.filter(isAwayMail), ...wanted(changes).filter(isAway)].map((change) => this.#notHere(change)).at(-1);
+      if (settle) this.#speaker = changes.findLast((change) => change.blank === 'me')?.value ?? this.#speaker;
       if (settle) this.#settle(next, raw, words, reading.count);
       if (settle && elsewhere !== this.#elsewhere) {
         this.#elsewhere = elsewhere;
@@ -265,7 +275,8 @@ export class Session {
       } else if (settle) {
         // Keep what is on screen as the answer, so one bad patch never loses the person's words.
         this.#failures = 0;
-        const kept = mark(this.#shown, on(this.#last.changes), true);
+        const letter = openLetter(this.#base);
+        const kept = mark(this.#shown, on(this.#last.changes.length || !letter ? this.#last.changes : [{ id: letter, blank: 'about', value: words }]), true);
         this.#settle(kept, raw, words, reading.count);
         this.#show(kept);
         this.#work();
@@ -273,6 +284,18 @@ export class Session {
       }
     }
     this.#consider();
+  }
+
+  /** "Main Rahul bol raha hoon", a pause, then the email: it is still from Rahul. */
+  #signed(changes) {
+    const id = changes.find((change) => change.id?.startsWith('mail') && !this.#base.papers[change.id])?.id;
+    return !id || !this.#speaker || changes.some((change) => change.id === id && change.blank === 'me') ? changes : [...changes, { id, blank: 'me', value: this.#speaker }];
+  }
+
+  /** The last answer, to keep its wording. Not once Saaras has put other words in place of those it answered: "machhli" stayed in a letter that way. */
+  #lastAnswer(words) {
+    const heard = this.#last.words?.replace(/\S+$/, '').trim() ?? '';
+    return words.startsWith(heard) ? this.#last.answer : '';
   }
 
   /** Streams an answer and hands over each line that is a change. Returns the whole text. */
@@ -286,7 +309,7 @@ export class Session {
       if (change.blank === 'when') change.value = dayOf(change.value, this.#day.today) ?? '';
       onChange(change);
     };
-    for await (const piece of this.sarvam.write(messages, {}, AbortSignal.any([signal, this.#gone.signal, AbortSignal.timeout(this.times.read)]))) {
+    for await (const piece of this.sarvam.write(messages, { maxTokens: 3000 }, AbortSignal.any([signal, this.#gone.signal, AbortSignal.timeout(this.times.read)]))) {
       text += piece;
       for (let end; (end = text.indexOf('\n', seen)) >= 0;) take(end);
     }
@@ -355,19 +378,24 @@ export class Session {
     const draft = { key, abort: new AbortController() };
     this.#drafts.set(id, draft);
     this.send({ type: 'draft', id, again: true }); // what is on the card is out of date from now on
-    for (let tries = 0; tries < 2; tries++) {
+    for (let tries = 0, most = 2; tries < most; tries++) {
       try {
-        if (!this.budget.take('draft')) throw new Error('budget');
+        if (!this.budget.take('draft')) throw Object.assign(new Error('budget'), { status: 429 });
         let text = '';
+        const letter = () => this.#numbers.restore(facts.language ? text : text.replace(/[\u0900-\u0963]+/g, latin)); // a "बेटा" left in an English one
         const signal = AbortSignal.any([draft.abort.signal, this.#gone.signal, AbortSignal.timeout(DRAFT_MS)]);
-        for await (const piece of this.sarvam.write(draftPrompt(facts), { maxTokens: 500, temperature: 0.3 }, signal)) {
+        for await (const piece of this.sarvam.write(draftPrompt(facts), { maxTokens: 2000 }, signal)) {
           text += piece;
-          if (this.#drafts.get(id) === draft) this.send({ type: 'draft', id, text: this.#numbers.restore(text) });
+          if (this.#drafts.get(id) === draft) this.send({ type: 'draft', id, text: letter() });
         }
         if (this.#drafts.get(id) !== draft) return;
         draft.done = true;
-        return this.send({ type: 'draft', id, text: this.#numbers.restore(text), done: true });
-      } catch {
+        return this.send({ type: 'draft', id, text: letter(), done: true });
+      } catch (error) {
+        if (error.status === 429) { // a long talk uses up most of the minute, and the letter at its end matters most
+          most = DRAFT_TRIES;
+          await new Promise((resolve) => setTimeout(resolve, this.times.gap * 2));
+        }
         if (this.#drafts.get(id) !== draft || this.#gone.signal.aborted) return;
       }
     }

@@ -14,7 +14,9 @@ const EXAMPLE_NAMES = [ // as the model writes them, and as people may have said
 ];
 /** Now and then the real model answers with a name from EXAMPLES. A letter must never go to someone nobody mentioned. */
 export const isBorrowed = (value, said) => EXAMPLE_NAMES.some(([name, heard]) => name.test(value) && !heard.test(said));
-const NAME_WORD = /\bnaam\b|\bnames?\b|नाम|नेम/i;
+/** The model also copies a name or a language nobody has just said, so each needs its own word. */
+export const maySign = (words) => /\bnaam\b|\bnames?\b|नाम|नेम/i.test(words);
+export const namesLanguage = (words) => /hindi|english|angre[zj]i|marathi|gujarati|punjabi|bengali|bangla|tamil|telugu|kannada|malayalam|urdu|odia|हिंदी|हिन्दी|अंग्रे|इंग्लिश|मराठी|गुजराती|पंजाबी|बंगाली|बांग्ला|तमिल|तेलुगु|तेलुगू|कन्नड|मलयालम|उर्दू|ओडिया/i.test(words.normalize('NFD').replace(/\u093C/g, ''));
 const ADDRESS_WORD = /@|\bat the rate\b|एट द रेट/i;
 
 const THIS = '(?:is ?ko|ise|is ?se|इस ?को|इसे|इस ?से)';
@@ -141,16 +143,18 @@ export function readingPrompt({ desk, before, words, last: answer, today, asked 
     hasForm: Boolean(desk.papers.form),
     canAttach: mayAttach({ desk, before, words }),
     canDrop: Object.values(desk.papers).some((paper) => paper.kind !== 'form'),
-    canSign: NAME_WORD.test(words) && Object.values(desk.papers).some((paper) => paper.kind === 'mail'),
+    canSign: maySign(words) && Object.values(desk.papers).some((paper) => paper.kind === 'mail'),
     canAddress: ADDRESS_WORD.test(words),
   });
   return [{ role: 'system', content: system }, ...EXAMPLES, { role: 'user', content: parts.filter(Boolean).join('\n\n') }];
 }
 
-const DRAFT = `Write a short, warm, plain email for someone in India. Two to four sentences.
-Line 1 is "Subject: " and a short subject. Then an empty line. Then the email.
+const DRAFT = `Write a short, warm, plain email for someone in India. Use as many sentences as WHAT TO SAY needs, and no more.
+Line 1 is "Subject: " and a short subject for the whole email. Then an empty line. Then the email.
 Start the email with a greeting that uses exactly {name}, with the curly brackets, in place of the person's name. End with a sign-off and then exactly {me}.
-Use only what WHAT TO SAY gives you. If it is only a topic, such as "the school fees", say that you are writing about it and nothing more. Words like "le aaye", "bhej de" or "kar de" are something {name} should do, so ask them to do it. Never add a date, amount, reason or promise that is not there. No other text before or after.`;
+WHAT TO SAY is what they said out loud, in that order. Put all of it in the email, from the first sentence to the last: every fact, reason, request and wish. Where later words correct earlier ones, write only the corrected version.
+Use only what WHAT TO SAY gives you. If it is only a topic, such as "the school fees", say that you are writing about it and nothing more. Words like "le aaye", "bhej de" or "kar de" are something {name} should do, so ask them to do it. Never add a date, amount, reason or promise that is not there.
+The email is to {name}, from the speaker. "I", "my", "main", "mera" and "mere" stay "I" and "my". Only "unka", "unke", "his", "her" or "their" about {name} becomes "your". About anyone else they named, such as "meri mummy", it stays "her" or "his". Write every word in LANGUAGE, also a word like "beta". No other text before or after.`;
 
 const toWrite = (language, facts) => ({ role: 'user', content: `LANGUAGE:\n${language}\n\nWHAT TO SAY:\n${facts}` });
 const LETTERS = [ // without these the real model runs the letter into one line and leaves Hindi words in an English one

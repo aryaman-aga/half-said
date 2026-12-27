@@ -66,9 +66,9 @@ test('words after a pause are read with the earlier ones as background only', as
   const { session, papers, until, reads } = await setup(t);
   session.say('email Ravi about fees.');
   await until(() => papers().mail1?.blanks.to.stage === 'ink');
-  session.say('Friday ko picnic');
+  session.say('Friday ko picnic calendar mein');
   await until(() => papers().event1);
-  assert.equal(newWords(reads().at(-1).prompt), 'Friday ko picnic');
+  assert.equal(newWords(reads().at(-1).prompt), 'Friday ko picnic calendar mein');
   assert.match(reads().at(-1).prompt, /SAID BEFORE, already dealt with:\nemail Ravi about fees\./);
 });
 
@@ -218,7 +218,7 @@ test('how early the work began is measured, and left off when it was not early',
   session.say('email Ravi about fees and that is all.');
   await until(() => papers().mail1.blanks.to.stage === 'ink');
   assert.ok(early().mail1 >= 0.2 && early().mail1 < 1, `was ${early().mail1}`);
-  session.say('Friday ko picnic');
+  session.say('Friday ko picnic calendar mein');
   await until(() => papers().event1?.blanks.what.stage === 'ink');
   assert.equal(early().event1, undefined);
 });
@@ -416,7 +416,7 @@ test('while a letter is being written again, the old text is not offered as fini
   fake.delay.draft = 60;
   const from = sent.length;
   session.say('email about the holiday');
-  await until(() => papers().mail1.blanks.about.value === 'the holiday' && papers().mail1.blanks.about.stage === 'ink');
+  await until(() => /holiday/.test(papers().mail1.blanks.about.value) && papers().mail1.blanks.about.stage === 'ink');
   await wait(10);
   assert.deepEqual(sent.slice(from).filter((m) => m.type === 'draft'), [{ type: 'draft', id: 'mail1', again: true }]);
 });
@@ -605,9 +605,9 @@ test('a lone "aur" waits for what comes after it, and changes nothing by itself'
   fake.final('और');
   await wait(120);
   assert.equal(reads().length, from);
-  fake.final('Friday ko picnic');
+  fake.final('Friday ko picnic calendar mein');
   await until(() => papers().event1?.blanks.what.stage === 'ink');
-  assert.equal(newWords(reads().at(-1).prompt), 'और Friday ko picnic');
+  assert.equal(newWords(reads().at(-1).prompt), 'और Friday ko picnic calendar mein');
 });
 
 test('pressing Stop finishes at once, without waiting for a pause', async (t) => {
@@ -648,4 +648,65 @@ test('a name from the examples is not written unless it was said', async (t) => 
   answer = 'event1.what=Examination\nevent1.when=friday';
   session.say('Friday को एग्जामिनेशन calendar में डाल दो');
   await until(() => value('event1', 'what') === 'Examination');
+});
+
+/** Says each sentence with a pause after it, while the model answers what the real one did in the recording of 28 Dec. */
+async function saysInTurn(t, turns, page = 'email') {
+  const at = (words) => turns.findLast(([said]) => said === words)?.[1] ?? 'none';
+  const here = await setup(t, { read: (prompt) => at(newWords(prompt)) }, {}, page);
+  for (const [words] of turns) {
+    here.session.say(words);
+    await here.until(() => here.sent.some((m) => m.type === 'words' && m.said === words), words);
+  }
+  return here;
+}
+
+test('a long email keeps everything, even when the model writes only the newest words or starts another email', async (t) => {
+  const { papers, value } = await saysInTurn(t, [
+    ['मैं राहुल बोल रहा हूँ। और मुझे एक email लिखनी है।', 'mail1.to=Rahul'],
+    ['चौबे साहब को कि मैं birthday पे आ नहीं सकता हूँ।', 'mail2.to=Chauhan sir\nmail2.about=मैं birthday पे आ नहीं सकता हूँ'],
+    ['And I have a meeting scheduled as well.', 'mail1.language=Hindi\nevent1.what=meeting schedule'],
+    ['Please collect the gift.', 'mail1.about=Please collect the gift.'],
+    ['Happy Birthday बेटा।', 'mail2.to=Chaube sir\nmail2.about=Happy Birthday बेटा।'],
+    ['Your Jaju Aryan.', 'mail3.to=Chaube sir\nmail3.about=Your Jaju Aryan.'],
+  ]);
+  assert.deepEqual(Object.keys(papers()), ['mail1']);
+  assert.equal(value('mail1', 'to'), 'Chaube sir');
+  assert.equal(value('mail1', 'about'), 'मैं birthday पे आ नहीं सकता हूँ. And I have a meeting scheduled as well. Please collect the gift. Happy Birthday बेटा।');
+  assert.equal(value('mail1', 'me'), 'Jaju Aryan');
+  assert.equal(value('mail1', 'language'), undefined);
+});
+
+test('who is speaking is remembered for an email they ask for after a pause, and makes none by itself', async (t) => {
+  const { sent, value } = await saysInTurn(t, [['मैं राहुल बोल रहा हूँ।', 'mail1.to=Rahul'], ['Priya को email कर दो।', 'mail1.to=Priya']], 'form');
+  assert.equal(sent.filter((m) => m.type === 'desk').some((m) => m.papers.mail1 && !m.papers.mail1.blanks.to), false);
+  assert.equal(value('mail1', 'to'), 'Priya');
+  assert.equal(value('mail1', 'me'), 'Rahul');
+});
+
+test('a message misheard at first does not stay once Saaras corrects it', async (t) => {
+  const { session, value, until, reads } = await setup(t, { read: (prompt) => (/मछली/.test(newWords(prompt)) ? 'mail1.to=Priya\nmail1.about=और मछली एक' : 'mail1.to=Priya') });
+  session.typing('Priya को email और मछली एक');
+  await until(() => value('mail1', 'about'));
+  session.say('Priya को email और मुझे एक');
+  await until(() => value('mail1', 'to') && !value('mail1', 'about'));
+  assert.doesNotMatch(reads().at(-1).prompt, /YOUR LAST ANSWER/);
+});
+
+test('when Sarvam is too busy at the end of a long talk, the letter waits and still gets written', async (t) => {
+  const { fake, session, sent, value, until } = await setup(t);
+  fake.fail.draft = [429, 429, 429, 429];
+  session.say('email Ravi about fees.');
+  await until(() => sent.some((m) => m.type === 'draft' && m.done), 'the letter');
+  assert.equal(sent.some((m) => m.failed), false);
+  fake.fail.read = [500, 500];
+  session.say('Plumber aayega.');
+  await until(() => value('mail1', 'about') === 'fees. Plumber aayega.', 'words the model never read');
+});
+
+test('a Hindi word left in an English letter is written in English letters', async (t) => {
+  const { session, sent, until } = await setup(t, { draft: () => `Subject: Hi\n\nHello {name},\n\nHappy Birthday बेटा!\n\nRegards,\n{me}` });
+  session.say('email Ravi about the birthday.');
+  await until(() => sent.some((m) => m.type === 'draft' && m.done));
+  assert.match(sent.findLast((m) => m.type === 'draft' && m.done).text, /Happy Birthday beta!/);
 });

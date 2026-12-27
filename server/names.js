@@ -1,0 +1,73 @@
+// How names sound, in Hindi letters and in English ones. Pure functions, no network.
+export const plain = (s) => s.normalize('NFC').toLowerCase().replace(/[\s.,!?।]+/g, ' ').trim();
+
+const LETTERS = Object.fromEntries('क:k ख:kh ग:g घ:gh ङ:n च:ch छ:chh ज:j झ:jh ञ:n ट:t ठ:th ड:d ढ:dh ण:n त:t थ:th द:d ध:dh न:n प:p फ:ph ब:b भ:bh म:m य:y र:r ल:l ळ:l व:v श:sh ष:sh स:s ह:h'.split(' ').map((pair) => pair.split(':')));
+const VOWELS = Object.fromEntries('अ:a आ:a इ:i ई:i उ:u ऊ:u ऋ:ri ए:e ऐ:ai ओ:o औ:au ऑ:o ऍ:a'.split(' ').map((pair) => pair.split(':')));
+const SIGNS = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ri', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ॅ': 'a', '्': '' };
+
+/** Hindi letters in English ones, near enough to compare or to correct a name by: चौबे gives chaube. */
+export function latin(text) {
+  const letters = [...text.normalize('NFD').replace(/ज्ञ/g, 'ग्य')];
+  let out = '';
+  letters.forEach((letter, i) => {
+    if (LETTERS[letter]) {
+      const dotted = letters[i + 1] === '\u093C';
+      const next = letters[i + (dotted ? 2 : 1)];
+      out += dotted && letter === 'ज' ? 'z' : dotted && letter === 'फ' ? 'f' : LETTERS[letter];
+      if (SIGNS[next] === undefined && /[\p{L}\u0901\u0902]/u.test(next ?? '')) out += 'a'; // the "a" no sign is written for, silent at the end
+    } else if (letter === '\u0902' || letter === '\u0901') out += letters[i + 1] === 'ह' ? 'ng' : /[पफबभम]/.test(letters[i + 1] ?? '') ? 'm' : 'n';
+    else if (!'\u093C\u0903'.includes(letter)) out += VOWELS[letter] ?? SIGNS[letter] ?? letter;
+  });
+  return out;
+}
+
+/** What is left of a name once spelling choices are taken out: Arav and Aarav both give "arv". */
+export const sound = (s) => plain(latin(s)).normalize('NFD').replace(/\p{M}/gu, '')
+  .replace(/ph/g, 'f').replace(/w/g, 'v').replace(/q|c(?!h)/g, 'k').replace(/x/g, 'ks').replace(/[zg]/g, 'j').replace(/(?<=[^aeiou\s])h/g, '')
+  .replace(/(?<=[a-z])[aeiouy]+/g, '').replace(/(.)\1+/g, '$1');
+export const soundsSame = (a, b) => /\p{L}/u.test(a) && a.replace(/\P{Nd}/gu, '') === b.replace(/\P{Nd}/gu, '') && sound(a) === sound(b);
+
+/** Two spellings no ear would take for one name, such as Chauhan for चौबे. One changed consonant is let go, because English names are written many ways. */
+function isOtherName(written, heard) {
+  let [a, b] = [written, heard].map((name) => sound(name).replace(/^[aeiouy]/, 'a'));
+  if (a[0] !== b[0]) return true;
+  while (a && a[0] === b[0]) [a, b] = [a.slice(1), b.slice(1)];
+  while (a && a.at(-1) === b.at(-1)) [a, b] = [a.slice(0, -1), b.slice(0, -1)];
+  return a.length !== b.length || a.length > 1 || (a === 'v' && b === 'b');
+}
+
+const TITLE = /^(?:mr|mrs|ms|miss|dr|doctor|prof|professor|shri|smt|sir|madam|डॉक्टर|डॉ|मिस्टर|मिसेज|मिस|प्रोफेसर|श्री|श्रीमती)\.?$/i;
+const RESPECT = '(?:sir|madam|ma\'?am|sahab|saab|ji|bhai|didi|uncle|aunty|सर|साहब|साब|मैम|मैडम|जी|भाई|दीदी|अंकल|आंटी)';
+const TO_SOMEONE = new RegExp(`([\\u0900-\\u0963]+)(?:\\s+${RESPECT})?\\s+(?:को|ko)(?=[\\s.,।]|$)`, 'giu');
+const I_AM = /^(?:मैं|मै|main|mai|mein|i'?m|am|is)$/i; // "is" as in "this is"
+const AFTER_OTHERS = /^(?:को|से|का|की|के|ने|ko|se|ka|ki|ke|ne)$/i;
+const SIGN_OFF = /(?:^|[.!?।]\s*)(?:yours?|योर|from|regards|with love|love|aapk[aei]|tumhar[aei]|आपक[ाीे]|तुम्हार[ाीे])[\s,]+(?:[^\s.!?।]+\s*){1,4}[.!।]?$/iu;
+
+const SIGNED = /(?:^|(?<=[.!?।])\s*)(?:[Yy]ours?|[Rr]egards|[Ww]ith love|[Ll]ove|[Ff]rom)(?: (?:sincerely|truly|faithfully|lovingly))?[\s,]+((?:[A-Z][^\s.,!?।]*\s*){1,3})[.!।]?$/;
+
+/** "Your Jaju Aryan." closes a letter. It names the writer, and is not something to tell the reader. Saaras writes names with a capital. */
+export function closing(words) {
+  const [end = '', me] = SIGNED.exec(words.trim()) ?? [];
+  return { said: words.trim().slice(0, end ? -end.length : undefined).trim(), me: me?.trim() };
+}
+
+const HINDI = /[\u0900-\u097f]/;
+const inEnglish = (name) => latin(name).replace(/(?<!\S)[a-z]/g, (letter) => letter.toUpperCase());
+
+/** The change a name on the "To" line really stands for. The real model takes "main Rahul bol raha hoon" for a letter to Rahul,
+ *  and writes a famous name in place of a rare one. */
+export function asHeard(change, { desk, words }) {
+  if (change.blank === 'to' && HINDI.test(change.value)) change = { ...change, value: inEnglish(change.value) };
+  if (change.blank !== 'to' || Object.values(desk.papers).some(({ blanks }) => blanks.to?.value === change.value)) return change;
+  const parts = change.value.split(/\s+/);
+  const at = Math.max(0, parts.findIndex((part) => !TITLE.test(part)));
+  const said = words.split(/[\s,.!?।]+/).filter(Boolean);
+  const signed = SIGN_OFF.exec(words)?.[0].split(/[\s,.!?।]+/) ?? [];
+  const isMe = said.some((word, i) => I_AM.test(said[i - 1] ?? '') && !AFTER_OTHERS.test(said[i + 1] ?? '') && !new RegExp(`^${RESPECT}$`, 'i').test(said[i + 1] ?? '') && soundsSame(word, parts[at]))
+    || signed.some((word) => soundsSame(word, parts[at]));
+  if (isMe) return { ...change, blank: 'me' };
+  if (said.some((word) => !isOtherName(parts[at], word))) return change;
+  const heard = [...words.matchAll(TO_SOMEONE)].map(([, word]) => inEnglish(word)).filter((word) => sound(word)[0] === sound(parts[at])[0]);
+  if (new Set(heard).size !== 1) return change;
+  return { ...change, value: parts.with(at, heard[0]).join(' ') };
+}

@@ -1,5 +1,6 @@
 // The papers on the desk, and every rule about what speech may change. Pure functions, no network.
 import { isTicked } from '../public/ink.js';
+import { closing, plain, sound, soundsSame } from './names.js';
 
 const BLANKS = {
   mail: ['to', 'address', 'about', 'attach', 'language', 'me'],
@@ -9,6 +10,7 @@ const BLANKS = {
 const isLine = (blank) => /^\d{1,3}$/.test(blank);
 const EMPTY_FOREVER = ['sign', 'photo', 'office']; // form areas nobody but the person may fill
 const LONGEST = 300;
+const LONGEST_MESSAGE = 6000; // three minutes of talk
 const MOST_PAPERS = 12;
 const MOST_LINES = 60; // on one note
 
@@ -24,15 +26,13 @@ export function parseLine(line) {
   const kind = id.toLowerCase().replace(/\d+$/, '');
   if (!(['form', 'note'].includes(kind) && isLine(blank)) && !BLANKS[kind]?.includes(blank)) return null;
   if (/^<.*>$/.test(value) || (kind !== 'form' && /^(?:empty|none|null)$/i.test(value))) return null; // copied from the instructions
-  return { id: id.toLowerCase(), blank, value: value.slice(0, LONGEST) };
+  return { id: id.toLowerCase(), blank, value: value.slice(0, blank === 'about' ? LONGEST_MESSAGE : LONGEST) };
 }
 
 /** Puts a form on the desk. `fields` are its named blanks. */
 export function setForm(desk, fields) {
   return { papers: { ...desk.papers, form: { kind: 'form', blanks: {}, hand: [], fields } } };
 }
-
-const plain = (s) => s.normalize('NFC').toLowerCase().replace(/[\s.,!?।]+/g, ' ').trim();
 
 const DAY_MS = 86_400_000;
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -71,7 +71,7 @@ function tidy(paper, blank, value) {
   if (blank === 'attach') return value.toLowerCase() === 'form' ? 'form' : null;
   if (blank === 'when') return isDate(value) ? value : null;
   if (blank === 'address') return value.match(/^[\w.+-]+@[\w-]+(?:\.[\w-]+)+(?=\.?$)/)?.[0] ?? null; // half of one is no use
-  if (blank === 'about') return ` ${value} `.replace(/^\s+(?:ki|कि|की)(?=\s)/i, '').replace(/[\s,]+(?:aur|और)(?=\s+$)/i, '').trim() || null; // joining words, not the message
+  if (blank === 'about') return ` ${value} `.replace(/^\s+(?:(?:\S+\s+){1,3}(?:ko|को)\s+)?(?:ki|कि|की)(?=\s)/i, '').replace(/[\s,]+(?:aur|और)(?=\s+$)/i, '').trim() || null; // joining words, not the message
   if (blank === 'time') {
     const [, h, m] = value.match(/^([01]?\d|2[0-3]):([0-5]\d)$/) ?? [];
     return m ? `${h.padStart(2, '0')}:${m}` : null;
@@ -147,26 +147,68 @@ export function apply(base, changes) {
   return { papers };
 }
 
-const CALENDAR = /calend[ae]r|कैले(?:ं|ण्|न्)डर/i;
-/** "Kal 8 tareekh hai" names a day but asks for nothing, so a new entry needs a title, or that they said calendar. */
-export const askedFor = (base, changes, words) => (CALENDAR.test(words) ? changes : changes.filter(({ id }) => !id?.startsWith('event')
-  || base.papers[id] || changes.some((c) => c.id === id && c.blank === 'what')));
+const CALENDAR = /calend[ae]r|remind|yaad dila|कैले(?:ं|ण्|न्)डर|रिमाइंड|याद दिला/i;
+const MAIL_WORD = /mail|मेल/i;
+const ANOTHER = /(?:another|second|separate|new|ek aur|d[ou]+sr[aei]|alag|एक और|दूसर[ाीे]|अलग|नय[ाी])\s+(?:(?:se|से)\s+)?(?:e-?mail|mail|ई-?मेल|मेल)/i;
+/** "Client ko bhi bata dijiyega" asks the reader to tell the client. It is no email to the client. */
+const asksReader = (words) => !MAIL_WORD.test(words) && /(?:^|\s)(?:बता|कह|बोल|दे|bata|keh|bol|de)\s*(?:दीजि|देना|dij|dena)|\b(?:please|also|kindly) (?:tell|ask|inform|let)\b/i.test(words);
+const isPart = (a, b) => `${plain(a)} `.startsWith(`${plain(b)} `);
+const add = (message, more) => (isPart(more, message) ? more : `${message.replace(/[\s,]+$/, '')}${/[.!?।]$/.test(message) ? '' : '.'} ${more}`);
+
+const openMails = (base) => Object.entries(base.papers).filter(([, paper]) => paper.kind === 'mail' && !paper.locked && !paper.dropped);
+/** The email whose message is being said. */
+export const openLetter = (base) => openMails(base).findLast(([, { blanks }]) => blanks.about)?.[0];
+
+/** A pause does not end an email: what comes next goes on with it, until they name someone else or ask for another one.
+ *  The real model often begins a new email there, takes a meeting in the message for a calendar entry, or writes only the newest
+ *  words as the message. So code decides, and adds their own words to what the message already says. The letter sorts out corrections. */
+export function goOn(base, changes, words) {
+  const { said, me } = closing(words);
+  if (openLetter(base) && asksReader(words)) changes = changes.filter((change) => change.blank !== 'to');
+  const open = openMails(base);
+  const isFor = ({ blanks, hand }, name) => !name || (blanks.to ? isPart(blanks.to.value, name) || isPart(name, blanks.to.value) : !hand.includes('to'));
+  const nameOn = (id) => changes.find((c) => c.id === id && c.blank === 'to')?.value;
+  const all = changes.map((change) => {
+    if (!change.id?.startsWith('mail') || base.papers[change.id] || ANOTHER.test(words)) return change;
+    const mail = open.findLast(([, paper]) => isFor(paper, nameOn(change.id)));
+    return mail ? { ...change, id: mail[0] } : change;
+  }).filter((change, _, those) => change.blank !== 'me' || base.papers[change.id] || MAIL_WORD.test(words) || those.some((c) => c.id === change.id && c.blank !== 'me')); // a name alone asks for nothing
+
+  const message = (id) => base.papers[id]?.blanks.about?.value;
+  const letter = all.findLast((c) => c.blank === 'about')?.id ?? openLetter(base);
+  // A new entry needs a title, so "kal 8 tareekh hai" makes none. While an email is being said, they must also say calendar.
+  const asked = CALENDAR.test(words) ? all : all.filter(({ id }) => !id?.startsWith('event') || base.papers[id]
+    || (!letter && all.some((c) => c.id === id && c.blank === 'what')));
+  if (asked.length < all.length && message(letter) && !asked.some((c) => c.id === letter && c.blank === 'about')) asked.push({ id: letter, blank: 'about', value: said });
+
+  const signed = me && (letter ?? all.findLast((c) => c.id?.startsWith('mail'))?.id ?? open.at(-1)?.[0]);
+  if (signed) asked.push({ id: signed, blank: 'me', value: me });
+
+  const isOnlyMessage = asked.every((c) => c.id === letter && (['about', 'me'].includes(c.blank) || plain(base.papers[c.id]?.blanks[c.blank]?.value ?? '') === plain(c.value)));
+  const isOld = (text, before) => plain(before).endsWith(plain(text.replace(/^…/, '')));
+  return asked.map((change) => {
+    const before = change.blank === 'about' && message(change.id);
+    if (!before) return change;
+    const more = asked.findLast((c) => c.id === change.id && c.blank === 'about' && !isOld(c.value, before))?.value; // it may write the old message out as well
+    return { ...change, value: said && more ? add(before, isOnlyMessage ? said : more) : before };
+  });
+}
 
 /** The last reading's changes that this one left out of a paper it goes on with. The real model often repeats only what is new. */
 export const leftOut = (base, last, changes) => last.filter((old) => old.blank && !base.papers[old.id]
   && changes.some((c) => c.id === old.id) && !changes.some((c) => c.id === old.id && c.blank === old.blank));
+
+/** Whether the words still hold a message read from them earlier. Saaras changes its mind, and "machhli ek email" was never said. */
+export function isStillSaid(message, words) {
+  const [parts, said] = [message, words].map((text) => plain(text).split(' ').map(sound)); // by sound, because "डॉक्टर" may come back as "doctor"
+  return parts.filter((part) => said.includes(part)).length >= parts.length * 0.9;
+}
 
 /** One more card waits until every reading given wants it, so half a word never makes one flash by. The first card comes at once. */
 export function steady(desk, shown, ...readings) {
   const isFirst = Object.values(shown.papers).every((paper) => paper.kind === 'form');
   return { papers: Object.fromEntries(Object.entries(desk.papers).filter(([id]) => isFirst || shown.papers[id] || readings.every(({ papers }) => papers[id]))) };
 }
-
-/** What is left of a name once spelling choices are taken out: Arav and Aarav both give "arv". */
-const sound = (s) => plain(s).normalize('NFD').replace(/\p{M}/gu, '')
-  .replace(/ph/g, 'f').replace(/w/g, 'v').replace(/(?<=[^aeiou\s])h/g, '')
-  .replace(/(?<=[a-z])[aeiouy]+/g, '').replace(/(.)\1+/g, '$1');
-const soundsSame = (a, b) => /\p{L}/u.test(a) && a.replace(/\P{Nd}/gu, '') === b.replace(/\P{Nd}/gu, '') && sound(a) === sound(b);
 
 /** Gives every blank its stage, by comparing with what is on screen now. */
 export function mark(shown, next, settled = false) {
@@ -184,6 +226,9 @@ export function mark(shown, next, settled = false) {
   }
   return { papers };
 }
+
+/** The model writes a message out again each time, so it sees only the end of a long one. Code keeps the rest. */
+const latest = (value) => (value.length > LONGEST ? `…${value.slice(-LONGEST)}` : value);
 
 /** The desk in words, for the model. */
 export function describe(desk) {
@@ -206,7 +251,7 @@ export function describe(desk) {
     if (paper.dropped) lines.push(`${id} was dropped`);
     for (const name of BLANKS[paper.kind]) {
       if (paper.hand.includes(name)) lines.push(`${id}.${name} is finished`);
-      else if (paper.blanks[name]) lines.push(`${id}.${name}=${paper.blanks[name].value}`);
+      else if (paper.blanks[name]) lines.push(`${id}.${name}=${latest(paper.blanks[name].value)}`);
     }
     if (paper.kind !== 'note') continue;
     const numbers = [...new Set([...Object.keys(paper.blanks), ...paper.hand].filter(isLine))].sort((a, b) => a - b);
