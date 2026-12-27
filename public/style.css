@@ -142,12 +142,18 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
 #mic:hover { background: #fff; }
 .dot { margin-top: -.2rem; width: .85rem; height: .85rem; border-radius: 50%; background: var(--red); }
 #mic[data-mode=talking] .dot { border-radius: 2px; }
-#words, #typed { flex: 1; min-width: 0; font-size: var(--large); line-height: 1.35; }
-#words { max-height: 3.4rem; overflow: hidden; display: flex; flex-direction: column; justify-content: end; overflow-wrap: anywhere; }
+#typed { flex: 1; min-width: 0; font-size: var(--large); line-height: 1.35; }
+/* Everything said. It sits above the buttons, and at the side of a wide screen, from the start, so nothing moves while they talk. */
+#words { max-height: 30dvh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #9fc0b1 #0000; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+#words:empty::before { content: "What you say stays here."; color: #c3d8cc; }
+@media (min-width: 1200px) {
+  #words { position: fixed; top: 4.4rem; right: var(--side); bottom: calc(var(--talk) + 1rem); width: 17rem; max-height: none; }
+  body:has(#words:not([hidden])) main { padding-right: calc(var(--side) + 17rem + var(--gap)); }
+}
 #typed { min-height: 3.25rem; border: 0; border-bottom: 2px solid #9fc0b1; background: none; padding: 0 .3rem; color: #fff; }
 #typed::placeholder { color: #c3d8cc; }
 #typed:disabled { opacity: .6; }
-.language { flex: none; display: flex; align-items: center; gap: .5rem; }
+.language { flex: none; margin-left: auto; display: flex; align-items: center; gap: .5rem; }
 #i-speak { padding-top: .2rem; }
 #language { display: flex; min-width: 0; margin: 0; padding: .25rem; border: 1.5px solid #9fc0b1; border-radius: 4px; }
 #language label { position: relative; display: flex; align-items: center; min-height: 2.65rem; padding: .2rem .8rem 0; border-radius: 2px; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
@@ -175,7 +181,7 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
   .start { grid-template-columns: minmax(0, 1fr); }
   .sample { display: none; }
   .line { flex-wrap: wrap; }
-  #words, #typed { order: 3; flex-basis: 100%; }
+  #typed { order: 3; flex-basis: 100%; }
   #typed { min-height: 2.75rem; }
   #mic { flex: 1; }
   #mic { min-height: 3.25rem; padding-inline: .5rem; white-space: nowrap; }

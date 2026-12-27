@@ -73,6 +73,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **One engine for everything:** a form box, an email's "To" line and a line on a list are all blanks that speech fills.
 - **Each reading covers the words since the last pause and returns only changes.** Plain code reapplies them to the desk as it stood at that pause. A full list every time was dropped: it gets slower as the form grows, and one missed line would delete a paper.
 - **Spoken words settle after 1.7 s of quiet** (`TIMES.settle`), not at each finished piece from Saaras, which ends one at every breath. Enter still settles at once.
+- **Everything spoken stays on screen (28 Dec, asked for by the user),** over pauses, Stop and Start, until the page is reloaded. It is at the side from 1200 px wide, and above the buttons below that. It takes its place when talking starts, so no paper moves later. The engine sends each finished sentence once, as `said`. Typed words are not repeated there.
 - **Nothing on screen may come and go.** A further card needs two readings that agree (`steady`), details the model leaves out are kept (`leftOut`), and an old letter stays until the new one is finished (`takeDraft`).
 - **Your name and an email address can be said.** A heard address must appear whole in the words (`wasSaid`), and its card says "Check the address".
 - **A new calendar entry needs a title or the word "calendar"** (`askedFor`), so "kal 8 tareekh hai" makes none.

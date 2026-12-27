@@ -167,8 +167,10 @@ export class Session {
     return this.#carry && startsWithDigit(raw) ? `${this.#carry}. ${raw}` : raw;
   }
 
-  #echo() {
-    this.send({ type: 'words', text: this.#numbers.mask(this.#raw()).replace(/NUM\d+/g, '••••') });
+  /** What to show of the words so far. `said` is a sentence that is over, for the page to keep. */
+  #echo(said) {
+    const hide = (text) => text?.replace(/NUM\d+/g, '••••');
+    this.send({ type: 'words', said: hide(said), text: hide(this.#numbers.mask(this.#raw())) });
   }
 
   // --- reading ---
@@ -300,6 +302,7 @@ export class Session {
     const end = lastRun(raw, 2);
     this.#carry = digitsIn(end).length >= FULL_NUMBER || YEAR.test(end) ? '' : end;
     this.#finals.splice(0, count);
+    this.#echo(words);
     this.#last = { answer: '', changes: [] };
     this.#readText = '';
     this.#asking.text = '';

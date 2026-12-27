@@ -252,6 +252,17 @@ test('sound goes to Saaras, and stopping settles the last words', async (t) => {
   assert.equal(sent.filter((m) => m.type === 'stopped').length, 2);
 });
 
+test('every sentence is handed over to be kept on screen, once, with long numbers hidden', async (t) => {
+  const { session, sent, until } = await setup(t);
+  const kept = () => sent.filter((m) => m.type === 'words' && m.said).map((m) => m.said);
+  session.say('Ravi ko email kar do, phone 98765 43210');
+  await until(() => kept().length === 1);
+  session.say('nahi, Priya ko');
+  await until(() => kept().length === 2);
+  assert.deepEqual(kept(), ['Ravi ko email kar do, phone ••••', 'nahi, Priya ko']);
+  assert.equal(sent.findLast((m) => m.type === 'words').text, '', 'nothing is shown twice');
+});
+
 test('after a quiet moment it asks for the next empty blank, once, and reads the reply as its answer', async (t) => {
   const { fake, session, sent, value, papers, until, reads } = await setup(t, { names });
   await session.stop();

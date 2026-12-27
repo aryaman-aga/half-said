@@ -71,7 +71,7 @@ test('a page is for what its address says, and for the form when that says nothi
 });
 
 /** Runs the real talking strip on a stand-in page, so a test can type, press Enter and answer as the server. */
-function openStrip(page = 'form') {
+function openStrip(page = 'form', openSound = () => {}) {
   const parts = {};
   const find = (name) => (parts[name] ??= { value: '', dataset: {} });
   const nothing = () => {};
@@ -81,7 +81,7 @@ function openStrip(page = 'form') {
   let otherTabs;
   let answer;
   const around = {
-    openSound: nothing, paint: nothing, showKept: nothing, desk: { papers: {}, stamped: {} }, localDay: nothing, onChange: nothing, refresh: nothing, sendSound: nothing,
+    openSound, paint: nothing, showKept: nothing, desk: { papers: {}, stamped: {} }, localDay: nothing, onChange: nothing, refresh: nothing, sendSound: nothing,
     formNews: nothing, hasForm: nothing, isFormReady: nothing, paintForm: nothing, startForm: nothing,
     connect: ({ onMessage }) => { answer = onMessage; },
     tell: (m) => { sent.push(m.text ? `${m.type}: ${m.text}` : m.type); told.push(m); },
@@ -92,7 +92,7 @@ function openStrip(page = 'form') {
   const code = readFileSync('public/app.js', 'utf8').replace(/^import .*$/gm, '');
   new Function(...Object.keys(around), code)(...Object.values(around));
   const box = find('#typed');
-  return { box, sent, told, on, says: find('#says'), startElsewhere: () => otherTabs.onmessage(), answer, type: (text) => { box.value = text; box.oninput(); }, enter: () => box.onkeydown({ key: 'Enter' }) };
+  return { box, sent, told, on, says: find('#says'), words: find('#words'), mic: find('#mic'), startElsewhere: () => otherTabs.onmessage(), answer, type: (text) => { box.value = text; box.oninput(); }, enter: () => box.onkeydown({ key: 'Enter' }) };
 }
 
 test('Enter pressed before the turn starts counts once it does', (t) => {
@@ -125,6 +125,29 @@ test('words used after a long rest leave the box, so they are not used twice', (
   t.mock.timers.tick(15_000);
   assert.deepEqual(sent, ['(other tabs: stop)', 'talk', 'typing: Email Ravi', 'say: Email Ravi', 'stop']);
   assert.equal(box.value, '');
+});
+
+test('everything said stays on screen, over pauses, a stop and a new start', async () => {
+  const { words, mic, answer } = openStrip('email', async () => ({ openMic: async () => () => {}, stop() {} }));
+  await mic.onclick();
+  answer({ type: 'talking' });
+  answer({ type: 'words', text: 'Ravi ko email' });
+  answer({ type: 'words', said: 'Ravi ko email karo', text: 'ki main' });
+  assert.equal(words.textContent, 'Ravi ko email karo ki main');
+  await mic.onclick();
+  answer({ type: 'words', said: 'ki main kal nahi aaunga', text: '' });
+  assert.equal(words.hidden, false, 'it stays after Stop');
+  await mic.onclick();
+  answer({ type: 'words', text: 'nahi' });
+  assert.equal(words.textContent, 'Ravi ko email karo ki main kal nahi aaunga\nnahi');
+});
+
+test('typed words are not repeated beside the box', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { words, answer, type } = openStrip();
+  type('Email Ravi');
+  answer({ type: 'words', said: 'Email Ravi', text: '' });
+  assert.equal(words.textContent, undefined);
 });
 
 test('the server is told which page is talking', (t) => {

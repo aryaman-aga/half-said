@@ -27,6 +27,8 @@ const WORD_MS = 230; // about how fast people talk
 
 let mode = 'idle'; // idle, waiting (for a turn), talking
 let isTyping = false; // this turn is for the keyboard
+let isSpoken = false; // the latest turn was by voice, so its words are kept beside the papers
+let spoken = ''; // every sentence that is over
 let isEntered = false; // Enter was pressed before the turn started, so it counts once it does
 let sound;
 let closeMic;
@@ -42,7 +44,7 @@ function show() {
   const isMic = mode !== 'idle' && !isTyping;
   $('#mic').dataset.mode = isMic ? mode : 'idle';
   $('#mic-text').textContent = !isMic ? 'Start talking' : mode === 'waiting' ? 'Leave the queue' : 'Stop';
-  $('#words').hidden = !isMic;
+  $('#words').hidden = !isMic && !$('#words').textContent; // it stays after Stop
   $('#typed').hidden = isMic;
   $('#language').disabled = mode !== 'idle';
   $('#demo').disabled = mode !== 'idle' || (hasForm() && !isFormReady());
@@ -51,6 +53,7 @@ function show() {
 function join(typed) {
   mode = 'waiting';
   isTyping = typed;
+  isSpoken = !typed;
   isEntered = false;
   say('');
   otherTabs.postMessage('stop'); // or this tab would wait behind the person's own email tab
@@ -70,12 +73,20 @@ function rested() {
   show();
 }
 
+function showWords(now) {
+  const box = $('#words');
+  const isFurtherUp = box.scrollHeight - box.scrollTop - box.clientHeight > 40; // they are reading back
+  box.textContent = spoken + now;
+  if (!isFurtherUp) box.scrollTop = box.scrollHeight;
+}
+
 function leave() { tell({ type: 'stop' }); rested(); }
 
 async function talk() {
   if (mode !== 'idle' && !isTyping) { leave(); return say(''); } // it must not go on saying "Listening"
   if (mode !== 'idle') leave();
-  $('#words').textContent = '';
+  if (spoken) spoken = `${spoken.trim()}\n`;
+  showWords('');
   try {
     sound ??= await openSound();
     sound.onEmpty = () => { if (isAsking === 'ending') isAsking = false; };
@@ -137,7 +148,11 @@ function onMessage(m) {
       if (isEntered) finishTyping();
       return show();
     case 'queue': return say(m.ahead === 1 ? 'Someone else is talking. You are next.' : `${m.ahead} people are ahead of you. Your turn starts by itself.`);
-    case 'words': { if (!isTyping) $('#words').textContent = m.text; return; }
+    case 'words':
+      if (!isSpoken) return;
+      if (m.said) spoken += `${m.said} `;
+      showWords(m.text);
+      return show();
     case 'ask': isAsking = true; return say(m.text);
     case 'asked': isAsking = sound?.busy ? 'ending' : false; return;
     case 'trouble': return say(m.message);
