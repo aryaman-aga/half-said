@@ -86,6 +86,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 ## Gotchas
 
 - **Render's free plan sleeps after 15 quiet minutes**, takes up to a minute to wake (14.5 s the one time it was timed), and waking or deploying sets the daily limits back to zero, because they are counted in memory.
+- **A Render update can hang, and the app is down while it does.** On 27 Dec it sat at "Deploying..." for 7 minutes, before running any of our code. Cancelling it and choosing Manual Deploy, "Deploy latest commit" fixed it in 33 s. So after every push, check that the app itself answers, not only the front page.
 - **Reading a form is as slow as Sarvam's Document AI is that day:** 3.2 s in all on 25 Dec, 13.7 s on 26 Dec, when Document AI alone took 8 to 9 s. After 15 s Gemma goes on without the print. People can talk meanwhile.
 - **A sleeping app holds a picture request until it is awake.** Asked for before the front page has loaded, that kept the browser calling the page unfinished, so `wake` starts on `load`.
 - **The connection takes about half a second to open on the live site.** `tell` holds messages until then. It used to drop them, so a quick tap on "Use a sample form" waited forever. Localhost hides this.

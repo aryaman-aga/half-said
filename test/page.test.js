@@ -39,3 +39,56 @@ test('the separate front page opens the live app, and keeps no half-working copy
   for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg']) assert.ok(existsSync(join(out, file)), file);
   assert.ok(!existsSync(join(out, 'desk.html')));
 });
+
+/** Runs the real talking strip on a stand-in page, so a test can type, press Enter and answer as the server. */
+function openStrip() {
+  const parts = {};
+  const find = (name) => (parts[name] ??= { value: '', dataset: {} });
+  const nothing = () => {};
+  const sent = [];
+  let answer;
+  const around = {
+    openSound: nothing, paint: nothing, showKept: nothing, desk: { papers: {}, stamped: {} }, localDay: nothing, onChange: nothing, refresh: nothing, sendSound: nothing,
+    formNews: nothing, hasForm: nothing, isFormReady: nothing, paintForm: nothing, startForm: nothing,
+    connect: ({ onMessage }) => { answer = onMessage; },
+    tell: (m) => sent.push(m.text ? `${m.type}: ${m.text}` : m.type),
+    document: { querySelector: find, querySelectorAll: () => [], fonts: { ready: Promise.resolve(), load: async () => {} } },
+    location: { hash: '' }, addEventListener: nothing, ResizeObserver: class { observe() {} },
+  };
+  const code = readFileSync('public/app.js', 'utf8').replace(/^import .*$/gm, '');
+  new Function(...Object.keys(around), code)(...Object.values(around));
+  const box = find('#typed');
+  return { box, sent, answer, type: (text) => { box.value = text; box.oninput(); }, enter: () => box.onkeydown({ key: 'Enter' }) };
+}
+
+test('Enter pressed before the turn starts counts once it does', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { box, sent, answer, type, enter } = openStrip();
+  type('Email Ravi');
+  enter();
+  assert.deepEqual(sent, ['talk']);
+  answer({ type: 'talking' });
+  assert.deepEqual(sent, ['talk', 'typing: Email Ravi', 'say: Email Ravi']);
+  assert.equal(box.value, '');
+});
+
+test('typing on after an early Enter takes that Enter back', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { box, sent, answer, type, enter } = openStrip();
+  type('Email Ravi');
+  enter();
+  type('Email Ravi, no wait');
+  answer({ type: 'talking' });
+  assert.deepEqual(sent, ['talk', 'typing: Email Ravi, no wait']);
+  assert.equal(box.value, 'Email Ravi, no wait');
+});
+
+test('words used after a long rest leave the box, so they are not used twice', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { box, sent, answer, type } = openStrip();
+  type('Email Ravi');
+  answer({ type: 'talking' });
+  t.mock.timers.tick(15_000);
+  assert.deepEqual(sent, ['talk', 'typing: Email Ravi', 'say: Email Ravi', 'stop']);
+  assert.equal(box.value, '');
+});

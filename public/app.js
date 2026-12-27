@@ -15,6 +15,7 @@ const WORD_MS = 230; // about how fast people talk
 
 let mode = 'idle'; // idle, waiting (for a turn), talking
 let isTyping = false; // this turn is for the keyboard
+let isEntered = false; // Enter was pressed before the turn started, so it counts once it does
 let sound;
 let closeMic;
 let isAsking = false; // a question is being played, so the microphone sends silence
@@ -44,6 +45,7 @@ function show() {
 function join(typed) {
   mode = 'waiting';
   isTyping = typed;
+  isEntered = false;
   say('');
   tell({ type: 'talk', today: localDay(), language: $('#language').value, typed });
   show();
@@ -87,12 +89,13 @@ function typed() {
   if (mode === 'idle') join(true);
   if (mode === 'talking') tell({ type: 'typing', text: $('#typed').value });
   clearTimeout(rest);
-  if (mode === 'talking') rest = setTimeout(leave, TYPING_REST_MS); // someone else may be waiting for the turn
+  if (mode === 'talking') rest = setTimeout(() => { finishTyping(); leave(); }, TYPING_REST_MS); // someone else may be waiting for the turn
 }
 
 function finishTyping() {
   const text = $('#typed').value.trim();
-  if (!text || mode !== 'talking') return;
+  if (!text) return;
+  if (mode !== 'talking') { isEntered = true; return; }
   tell({ type: 'say', text });
   $('#typed').value = '';
 }
@@ -124,6 +127,7 @@ function onMessage(m) {
       mode = 'talking';
       say(isTyping ? '' : 'Listening.');
       if (isTyping) typed();
+      if (isEntered) finishTyping();
       return show();
     case 'queue': return say(m.ahead === 1 ? 'Someone else is talking. You are next.' : `${m.ahead} people are ahead of you. Your turn starts by itself.`);
     case 'words': { if (!isTyping) $('#words').textContent = m.text; return; }
@@ -142,7 +146,7 @@ function onLost() {
 }
 
 $('#mic').onclick = talk;
-$('#typed').oninput = typed;
+$('#typed').oninput = () => { isEntered = false; typed(); };
 $('#typed').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) finishTyping(); };
 $('#demo').onclick = typeForMe;
 $('#examples').onclick = ({ target }) => {
