@@ -53,7 +53,7 @@ if (app !== location.origin) {
     picture.onerror = () => setTimeout(wake, 2000);
     picture.src = `${app}/icon.svg?${Date.now()}`;
   };
-  wake();
+  addEventListener('load', wake); // any sooner, and the browser calls this page unfinished until the app is up
   for (const button of buttons) {
     button.addEventListener('click', (e) => {
       if (isAwake || e.ctrlKey || e.metaKey || e.shiftKey) return;

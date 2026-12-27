@@ -17,7 +17,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Lists and notes | **hidden (25 Dec)**: they failed 4 runs out of 4 on real 105B. The code and its tests are still there |
 | Tested with a real microphone, a real form or a real phone | **no** |
 | Git repo | public, [aryaman-aga/half-said](https://github.com/aryaman-aga/half-said), first commit 25 Dec |
-| Deployed | **yes (26 Dec): https://half-said.onrender.com**, on Render. Sample form, a corrected class and an email that switched from Ravi to Priya all worked there, by typing |
+| Deployed | **yes (26 Dec): https://half-said.onrender.com**, on Render. Sample form, a corrected class and an email that switched from Ravi to Priya all worked there, by typing. The front page, **https://halfsaid.onrender.com**, opened the really sleeping app by itself after 14.5 s (tried once) |
 
 **Next:** talk to the real app with a microphone, then try ten real form photos.
 
@@ -85,8 +85,9 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 
 ## Gotchas
 
-- **Render's free plan sleeps after 15 quiet minutes**, takes about a minute to wake, and waking or deploying sets the daily limits back to zero, because they are counted in memory.
+- **Render's free plan sleeps after 15 quiet minutes**, takes up to a minute to wake (14.5 s the one time it was timed), and waking or deploying sets the daily limits back to zero, because they are counted in memory.
 - **Reading a form is as slow as Sarvam's Document AI is that day:** 3.2 s in all on 25 Dec, 13.7 s on 26 Dec, when Document AI alone took 8 to 9 s. After 15 s Gemma goes on without the print. People can talk meanwhile.
+- **A sleeping app holds a picture request until it is awake.** Asked for before the front page has loaded, that kept the browser calling the page unfinished, so `wake` starts on `load`.
 - **The connection takes about half a second to open on the live site.** `tell` holds messages until then. It used to drop them, so a quick tap on "Use a sample form" waited forever. Localhost hides this.
 - **Real 105B mixes up lists and notes.** It answered `note1.as=3 litre doodh ; 3 kilo atta` for a list and `note1.as=list` for a note, so `as` is dropped or wrong and list lines are lost. The stand-in never does this, so `npm test` cannot catch it.
 - **Real 105B is bad at looking things up, good at copying.** It put "Friday" on the wrong date 5 times in 6, and mixed up box numbers. So it only names the day and `dayOf` works out the date, and it copies "Father's name [form.3]" with the name first. A bare weekday is the next one, never today. "Agle Friday" is the Friday of next week.
