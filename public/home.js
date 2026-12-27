@@ -43,6 +43,6 @@ else document.fonts.ready.then(play);
 
 // This page also has an address of its own (scripts/build-front.js), because the app sleeps when nobody is using it.
 // There, the buttons open a waiting page. Wake the app while they read, and once it is up the buttons go straight to it.
-const buttons = document.querySelectorAll('a[href^="waking.html"]');
-const direct = () => { for (const button of buttons) button.href = `${APP}desk.html${button.search}`; };
+const buttons = document.querySelectorAll('.button[href$="/"]'); // only that copy's links end in a slash
+const direct = () => { for (const button of buttons) button.href = APP + button.getAttribute('href').slice(0, -1); };
 if (buttons.length) addEventListener('load', () => wake(direct)); // any sooner, and the browser calls this page unfinished until the app is up

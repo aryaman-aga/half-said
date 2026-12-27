@@ -46,7 +46,8 @@ export function createApp({ sarvam, limits: given = {} }) {
   // Only names found in public/ can ever be served, so a crafted path has nothing to reach.
   const files = new Set(readdirSync(PUBLIC, { withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith('.')).map((f) => f.name));
   const http = createServer((req, res) => {
-    const name = req.url.split('?')[0].slice(1) || 'index.html';
+    const asked = req.url.split('?')[0].slice(1) || 'index.html';
+    const name = PAGES.includes(asked) ? 'desk.html' : asked; // which.js reads the address to tell them apart
     const reply = (status, type, body) => {
       res.writeHead(status, { ...HEADERS, 'content-type': type.startsWith('image/') ? type : `${type}; charset=utf-8` });
       res.end(req.method === 'HEAD' ? undefined : body);

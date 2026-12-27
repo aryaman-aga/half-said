@@ -34,15 +34,13 @@ test('the separate front page opens the live app, and keeps no half-working copy
   t.after(() => rmSync(out, { recursive: true }));
   execFileSync(process.execPath, ['scripts/build-front.js', out]);
   const page = readFileSync(join(out, 'index.html'), 'utf8');
-  const links = [...page.matchAll(/<a [^>]*href="(waking\.html[^"]*)"[^>]*>/g)];
-  assert.equal(links.length, readFileSync('public/index.html', 'utf8').split('desk.html').length - 1);
-  for (const [tag, link] of links) {
-    assert.match(link, /^waking\.html\?for=(form|email|date)$/);
-    assert.match(tag, /target="_blank"/, 'each opens a tab of its own');
-  }
-  assert.ok(!page.includes('desk.html'));
-  for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg', 'waking.html', 'waking.js', 'wake.js']) assert.ok(existsSync(join(out, file)), file);
+  const links = [...page.matchAll(/<a class="button[^>]*>/g)].map(([tag]) => tag);
+  assert.equal(links.length, 5);
+  for (const tag of links) assert.match(tag, /href="(form|email|date)\/">$/, 'in the same tab, to a waiting page of its own');
+  for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg', 'form/index.html', 'email/index.html', 'date/index.html', 'waking.js', 'wake.js']) assert.ok(existsSync(join(out, file)), file);
   assert.ok(!existsSync(join(out, 'desk.html')));
+  const waiting = readFileSync(join(out, 'email/index.html'), 'utf8');
+  for (const [, link] of waiting.matchAll(/(?:href|src)="([^"]+)"/g)) assert.match(link, /^(?:\/|https:)/, 'it sits one folder down');
 });
 
 test('the waiting page goes to the app with what was picked, once the app is up', async (t) => {
@@ -51,25 +49,25 @@ test('the waiting page goes to the app with what was picked, once the app is up'
   let at;
   Object.assign(globalThis, {
     Image: class { constructor() { pictures.push(this); } },
-    location: { search: '?for=email', replace: (link) => { at = link; } },
+    location: { pathname: '/email/', replace: (link) => { at = link; } },
   });
   await import('../public/waking.js');
   assert.match(pictures[0].src, /^https:\/\/half-said\.onrender\.com\/icon\.svg\?/);
   assert.equal(at, undefined);
   pictures[0].onload();
-  assert.equal(at, 'https://half-said.onrender.com/desk.html?for=email');
+  assert.equal(at, 'https://half-said.onrender.com/email');
 });
 
-test('a tab is for what its link says, and for the form when it says nothing it knows', () => {
+test('a page is for what its address says, and for the form when that says nothing it knows', () => {
   const code = readFileSync('public/which.js', 'utf8');
-  const open = (search) => {
+  const open = (pathname) => {
     const document = { documentElement: { dataset: {} } };
-    new Function('document', 'location', code)(document, { search });
+    new Function('document', 'location', code)(document, { pathname });
     return [document.documentElement.dataset.for, document.title];
   };
-  assert.deepEqual(open('?for=email'), ['email', 'Write an email | Half-Said']);
-  assert.deepEqual(open('?for=date'), ['date', 'Add a date | Half-Said']);
-  for (const search of ['', '?for=form', '?for=toString']) assert.deepEqual(open(search), ['form', 'Fill a form | Half-Said']);
+  assert.deepEqual(open('/email'), ['email', 'Write an email | Half-Said']);
+  assert.deepEqual(open('/date'), ['date', 'Add a date | Half-Said']);
+  for (const pathname of ['/form', '/desk.html', '/toString']) assert.deepEqual(open(pathname), ['form', 'Fill a form | Half-Said']);
 });
 
 /** Runs the real talking strip on a stand-in page, so a test can type, press Enter and answer as the server. */

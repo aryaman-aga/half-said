@@ -42,6 +42,17 @@ test('the page is served, and nothing outside public is', async (t) => {
   assert.equal((await fetch(`http://${host}/`, { method: 'POST' })).status, 405);
 });
 
+test('the form, the email and the date each have an address', async (t) => {
+  const { host } = await setup(t);
+  for (const page of ['form', 'email', 'date']) {
+    const answer = await fetch(`http://${host}/${page}`);
+    assert.equal(answer.status, 200, page);
+    assert.match(answer.headers.get('content-type'), /^text\/html/);
+    assert.match(await answer.text(), /which\.js/);
+  }
+  assert.equal((await fetch(`http://${host}/emails`)).status, 404);
+});
+
 test('typed words become a paper, from start to finish', async (t) => {
   const { join } = await setup(t);
   const { tell, until, got } = await join();
