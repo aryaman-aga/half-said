@@ -152,15 +152,6 @@ const CALENDAR = /calend[ae]r|कैले(?:ं|ण्|न्)डर/i;
 export const askedFor = (base, changes, words) => (CALENDAR.test(words) ? changes : changes.filter(({ id }) => !id?.startsWith('event')
   || base.papers[id] || changes.some((c) => c.id === id && c.blank === 'what')));
 
-const SEND_THIS = /(?:^|\s)(?:isko|ise|this|it|इसको|इसे)(?=\s)/i;
-const SENDING = /(?:^|\s)(?:bhej|send|e?-?mail|भेज|ई?मेल)/i;
-/** "Isko Priya ko bhej do" with a form on the desk means the form. The real model misses it, and an example for it broke other sentences. */
-export function sendsThis(base, changes, words) {
-  if (!base.papers.form || !SEND_THIS.test(words) || !SENDING.test(words)) return changes;
-  const says = (id) => base.papers[id]?.blanks.about || changes.some((c) => c.id === id && (c.blank === 'about' || c.blank === 'attach'));
-  return [...changes, ...changes.filter((c) => c.blank === 'to' && !says(c.id)).map(({ id }) => ({ id, blank: 'attach', value: 'form' }))];
-}
-
 /** The last reading's changes that this one left out of a paper it goes on with. The real model often repeats only what is new. */
 export const leftOut = (base, last, changes) => last.filter((old) => old.blank && !base.papers[old.id]
   && changes.some((c) => c.id === old.id) && !changes.some((c) => c.id === old.id && c.blank === old.blank));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, askedFor, describe, emptyDesk, leftOut, mark, parseLine, setForm, dayOf, sendsThis } from '../server/desk.js';
+import { apply, askedFor, describe, emptyDesk, leftOut, mark, parseLine, setForm, dayOf } from '../server/desk.js';
 
 const read = (base, ...lines) => apply(base, lines.map(parseLine).filter(Boolean));
 const value = (desk, id, blank) => desk.papers[id]?.blanks[blank]?.value;
@@ -246,17 +246,4 @@ test('a day alone is no calendar entry, unless they said calendar', () => {
   const titled = [...day, ...lines('event1.what=Picnic')];
   assert.deepEqual(askedFor(emptyDesk(), titled, 'Friday ko picnic'), titled);
   assert.deepEqual(askedFor(read(emptyDesk(), 'event1.what=Picnic'), day, 'nahi, Monday'), day);
-});
-
-test('"isko bhej do" sends the form on the desk, unless the email says something else', () => {
-  const lines = (...text) => text.map(parseLine);
-  const to = lines('mail1.to=Priya');
-  const withForm = setForm(emptyDesk(), [{ n: 1, label: 'Name', kind: 'name', letters: 'Latin', required: false }]);
-  const attached = [...to, { id: 'mail1', blank: 'attach', value: 'form' }];
-  for (const words of ['Isko Priya ko bhej do', 'इसको प्रिया को भेज दो', 'इसे Priya को email कर दो', 'send this to Priya']) assert.deepEqual(sendsThis(withForm, to, words), attached, words);
-  assert.deepEqual(sendsThis(withForm, to, 'Priya ko email kar do'), to);
-  assert.deepEqual(sendsThis(emptyDesk(), to, 'Isko Priya ko bhej do'), to, 'no form to send');
-  const says = lines('mail1.to=Priya', 'mail1.about=kal chutti hai');
-  assert.deepEqual(sendsThis(withForm, says, 'isko bhej do ki kal chutti hai'), says);
-  assert.deepEqual(sendsThis(read(withForm, 'mail1.to=Ravi', 'mail1.about=kal chutti hai'), to, 'nahi, isko Priya ko bhej do'), to, 'this is the letter already written');
 });

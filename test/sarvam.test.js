@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSarvam, SarvamError } from '../server/sarvam.js';
-import { draftPrompt, namingPrompt, parseNames, readingPrompt } from '../server/prompts.js';
+import { draftPrompt, namingPrompt, parseNames, readingPrompt, withForm } from '../server/prompts.js';
 import { apply, emptyDesk, setForm } from '../server/desk.js';
 import { startFake } from './fake-sarvam.js';
 
@@ -105,6 +105,49 @@ test('the draft prompt leaves both names as gaps for the browser to fill', () =>
   assert.match(text, /\{me\}/);
   assert.match(text, /form is attached/i);
   assert.doesNotMatch(draftPrompt({ about: 'Yeh form', attach: true }).at(-1).content, /yeh/i);
+});
+
+test('"isko Priya ko email kar do" sends the form, and "Priya ko email karo ki isko..." does not', () => {
+  const form = setForm(emptyDesk(), [{ n: 1, label: 'Class', kind: 'text' }]);
+  const sends = (words, to = "Priya ma'am", desk = form) => withForm([{ id: 'mail2', blank: 'to', value: to }], { desk, words }).some((c) => c.blank === 'attach');
+  for (const [words, to] of [
+    ["Isko Priya ma'am ko email kar do."], ['is ko Priya ko email kar do'], ['Ise Ravi sir ko bhej do', 'Ravi sir'], ['Isse Kavita madam ko bhej do email pe.', 'Kavita madam'],
+    ["Ab isko Ravi sir ko email kar do, no wait, Priya ma'am ko."], ["Naam Zoya Khan, papa Imran Khan. Isko Mrs. Sharma ko jaldi se mail kar do", 'Mrs. Sharma'],
+    ['Yeh Meena ji ko mail kar do.', 'Meena ji'], ["Priya ma'am ko yeh bhej do"], ["Email this to Priya ma'am."], ['इसको प्रिया मैम को ईमेल कर दो।'], ['इसे Priya को mail कर दो'], ['प्रिया मैम को इसे भेज दो'],
+    ['Zoya ki class eight hai. Isko Priya ko email kar do'],
+  ]) assert.ok(sends(words, to), words);
+  for (const [words, to] of [
+    ['Priya ko email karo ki isko kal bhej dena.'], ['Priya ko email karo ki isko Ravi ko bhej dena.'], ["Priya ma'am ko email karo ki yeh kal school nahi aayega."],
+    ["Yeh Priya ma'am ko email kar do ki main kal nahi aaungi."], ["Isko bukhar hai Priya ma'am ko email kar do."], ["Isko bukhar hai, Priya ma'am ko email kar do."], ["Isko bukhar. Priya ma'am ko email kar do."],
+    ["Yeh photo Priya ma'am ko bhej do."], ["Priya ma'am ko email kar do."], ['Isko email karo ki main nahi aaungi', 'Ravi'], ['Email Priya that this is late.'],
+  ]) assert.ok(!sends(words, to), words);
+  const words = "Isko Priya ma'am ko email kar do.";
+  assert.ok(!sends(words, undefined, emptyDesk()), 'no form');
+  assert.ok(!sends(words, undefined, apply(form, [{ id: 'event1', blank: 'what', value: 'Picnic' }])), '"isko" may be the picnic');
+  assert.ok(sends(words, undefined, apply(form, [{ id: 'mail1', blank: 'attach', value: 'form' }])), 'an earlier email that carries the form changes nothing');
+});
+
+test('an instruction the model wrote down as the message never reaches the letter', () => {
+  const desk = setForm(emptyDesk(), [{ n: 1, label: 'Class', kind: 'text' }]);
+  const about = (value) => withForm([{ id: 'mail1', blank: 'to', value: 'Priya' }, { id: 'mail1', blank: 'about', value }], { desk, words: 'Isko Priya ko email kar do' }).find((c) => c.blank === 'about')?.value;
+  for (const value of ['Isko email kar do', 'Is ko email kar do', 'Isse', 'इसको प्रिया मैम को ईमेल कर दो.']) assert.equal(about(value), undefined, value);
+  for (const value of ['isko kal tak dekh lijiye', 'Zoya ki chhutti']) assert.equal(about(value), value);
+});
+
+test('a sentence that sends the form is read afresh, or the model keeps its message and loses the answers on the form', () => {
+  const desk = setForm(emptyDesk(), [{ n: 1, label: 'Class', kind: 'text' }]);
+  const shown = (words) => reading({ desk, words, last: 'Class [form.1]=8\nmail1.to=Priya\nmail1.about=class eight' }).at(-1).content;
+  assert.doesNotMatch(shown('class eight. Isko Priya ko email kar do'), /YOUR LAST ANSWER/);
+  assert.match(shown('class eight. Priya ko email kar do ki isko chhutti chahiye'), /YOUR LAST ANSWER/);
+});
+
+test('with two new emails, the form goes with the one "isko" was said about', () => {
+  const desk = setForm(emptyDesk(), [{ n: 1, label: 'Class', kind: 'text' }]);
+  const to = (id, value) => ({ id, blank: 'to', value });
+  const carries = (words, ...mails) => withForm(mails, { desk, words }).filter((c) => c.blank === 'attach').map((c) => c.id);
+  assert.deepEqual(carries('Isko Priya ko email kar do aur Ravi ko email karo ki kal chhutti hai', to('mail1', 'Priya'), to('mail2', 'Ravi')), ['mail1']);
+  assert.deepEqual(carries('Ravi ko email karo ki kal chhutti hai. Isko Priya ko email kar do', to('mail1', 'Ravi'), to('mail2', 'Priya')), ['mail2']);
+  assert.deepEqual(carries('Isko Ravi ko email kar do, no wait, Priya ko', to('mail1', 'Ravi'), to('mail1', 'Priya')), ['mail1']);
 });
 
 test('the naming prompt shows the picture and lists every number', () => {

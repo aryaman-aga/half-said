@@ -17,6 +17,37 @@ export const isBorrowed = (value, said) => EXAMPLE_NAMES.some(([name, heard]) =>
 const NAME_WORD = /\bnaam\b|\bnames?\b|नाम|नेम/i;
 const ADDRESS_WORD = /@|\bat the rate\b|एट द रेट/i;
 
+const THIS = '(?:is ?ko|ise|is ?se|इस ?को|इसे|इस ?से)';
+const THIS_OR_NOUN = '(?:yeh?|yah|यह|ये)(?=\\s+(?<next>\\S+))'; // "yeh Priya ko" is the form, "yeh photo Priya ko" is not
+const SEND = '(?:(?:e-?)?mail|message|send|forward|bhej|ई-?मेल|मेल|मैसेज|भेज)\\S*(?!\\S)';
+const WORD = '(?:(?:mrs?|ms|dr)\\.|(?!(?:hai|hain|aur|nahi|chahiye|है|हैं|और|नहीं|चाहिए)\\s)[^\\s,.!?।]+)';
+const SAYING = `(?:\\s+${WORD}){0,4}\\s+(?:ki|कि|that)(?!\\S)`; // what follows is the message
+const SENDS_THIS = new RegExp(`(?<!\\S)(?:(?:${THIS}|${THIS_OR_NOUN})(?:\\s+${WORD}){1,4}?\\s+(?:ko|को)(?:\\s+${WORD}){0,2}\\s+${SEND}`
+  + `|\\S+\\s+(?:ko|को)\\s+(?:${THIS}|yeh?|yah|यह|ये)\\s+${SEND}|${SEND}\\s+this\\s+to\\s+\\S+)(?!${SAYING})`, 'giu');
+const IN_A_MESSAGE = new RegExp(`${SEND}${SAYING}[^.!?।]*$`, 'iu');
+const ONLY_SENDS = new RegExp(`^${THIS}(?:$|\\s(?:.*\\s)?${SEND})`, 'iu');
+
+/** Each place the words send the form without naming it, as in "isko Priya ko email kar do". It leaves alone whatever could mean
+ *  something else: a message after "ki", or another paper "isko" may stand for. */
+function sendings({ desk, words }) {
+  const { form, ...others } = desk.papers;
+  if (!form || Object.values(others).some((paper) => !paper.dropped && !paper.blanks.attach)) return [];
+  return [...words.matchAll(SENDS_THIS)].filter(({ index }) => !IN_A_MESSAGE.test(words.slice(0, index)));
+}
+
+/** The real model hears who "isko" is for and forgets the form, mostly after a pause, so code adds it. */
+export function withForm(changes, { desk, words }) {
+  const mails = changes.filter((c) => c.blank === 'to' && !desk.papers[c.id]);
+  const isOne = new Set(mails.map((c) => c.id)).size === 1;
+  for (const { 0: said, groups } of sendings({ desk, words })) {
+    const isIn = (name, text) => text.toLowerCase().includes(name.toLowerCase().split(' ')[0]);
+    const mail = mails.find((c) => isIn(c.value, groups.next ?? said)) ?? (isOne && !groups.next && mails[0]);
+    if (!mail) continue;
+    return [...changes.filter((c) => !(c.id === mail.id && c.blank === 'about' && ONLY_SENDS.test(c.value))), { id: mail.id, blank: 'attach', value: 'form' }];
+  }
+  return changes;
+}
+
 /** The instructions. The model copies lines it is shown, so it sees only those that can apply now. */
 function reading({ hasForm, canAttach, canDrop, canSign, canAddress }) {
   const lines = [
@@ -96,7 +127,8 @@ function withoutTicks(answer, form) {
 }
 
 export function readingPrompt({ desk, before, words, last: answer, today, asked }) {
-  const last = withoutTicks(answer, desk.papers.form);
+  // With "isko", its last answer took the form's answers for the message. Shown that, it keeps the message and loses the answers.
+  const last = sendings({ desk, words }).length ? '' : withoutTicks(answer, desk.papers.form);
   const parts = [
     `TODAY:\n${dayInWords(today)}`,
     `DESK:\n${describe(desk)}`,

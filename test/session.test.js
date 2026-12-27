@@ -465,6 +465,16 @@ test('an email asks for the form only when a form was mentioned or is on the des
   }
 });
 
+test('"isko Priya ko email kar do" carries the form even when the model forgets it', async (t) => {
+  const { session, value, papers, until } = await setup(t, { names, read: () => 'mail1.to=Priya\nmail2.to=Ravi\nmail2.about=kal chhutti hai' });
+  session.form(FORM);
+  await until(() => papers().form);
+  session.say('Isko Priya ko email kar do aur Ravi ko email karo ki kal chhutti hai');
+  await until(() => papers().mail2?.blanks.about?.stage === 'ink');
+  assert.equal(value('mail1', 'attach'), 'form');
+  assert.equal(value('mail2', 'attach'), undefined, 'only the email it was said about');
+});
+
 test('on the email page a date is not added, and the person is told where dates go', async (t) => {
   const { fake, session, sent, papers, value, until } = await setup(t, { read: () => 'mail1.to=Ravi\nmail1.about=fees\nevent1.what=picnic\nevent1.when=friday' }, {}, 'email');
   session.typing('email Ravi about fees aur Friday ko picnic');

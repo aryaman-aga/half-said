@@ -1,7 +1,7 @@
 // One visitor: hears words, decides when to read them, and keeps the desk. Start here.
-import { apply, askedFor, dayOf, emptyDesk, leftOut, mark, parseLine, sendsThis, setForm, steady } from './desk.js';
+import { apply, askedFor, dayOf, emptyDesk, leftOut, mark, parseLine, setForm, steady } from './desk.js';
 import { digitsIn, lastRun, Numbers, startsWithDigit } from './numbers.js';
-import { doubts, draftPrompt, isBorrowed, isForm, mayAttach, namingPrompt, parseNames, readingPrompt, wasSaid } from './prompts.js';
+import { doubts, draftPrompt, isBorrowed, isForm, mayAttach, namingPrompt, parseNames, readingPrompt, wasSaid, withForm } from './prompts.js';
 
 const TIMES = {
   gap: 1200, // between two readings
@@ -219,7 +219,7 @@ export class Session {
     this.#startedAt = Date.now();
     this.#readText = words;
     const isStale = () => this.#reading !== reading || this.#gone.signal.aborted;
-    const on = (changes) => apply(this.#base, sendsThis(this.#base, askedFor(this.#base, changes, words), words));
+    const on = (changes) => apply(this.#base, withForm(askedFor(this.#base, changes, words), { desk: this.#base, words }));
     const earlier = on(this.#last.changes);
     const isWhole = !this.#partial; // a finished sentence is heard well enough to be believed at once
     const show = (desk, now) => this.#show(isWhole ? desk : steady(desk, reading.shown, earlier, now));
