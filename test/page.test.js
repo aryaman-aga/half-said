@@ -33,32 +33,68 @@ test('the separate front page opens the live app, and keeps no half-working copy
   const out = mkdtempSync(join(tmpdir(), 'front-'));
   t.after(() => rmSync(out, { recursive: true }));
   execFileSync(process.execPath, ['scripts/build-front.js', out]);
-  const links = [...readFileSync(join(out, 'index.html'), 'utf8').matchAll(/href="([^"]*desk\.html[^"]*)"/g)].map((m) => m[1]);
+  const page = readFileSync(join(out, 'index.html'), 'utf8');
+  const links = [...page.matchAll(/<a [^>]*href="(waking\.html[^"]*)"[^>]*>/g)];
   assert.equal(links.length, readFileSync('public/index.html', 'utf8').split('desk.html').length - 1);
-  for (const link of links) assert.match(link, /^https:\/\/half-said\.onrender\.com\/desk\.html#(form|email|date)$/);
-  for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg']) assert.ok(existsSync(join(out, file)), file);
+  for (const [tag, link] of links) {
+    assert.match(link, /^waking\.html\?for=(form|email|date)$/);
+    assert.match(tag, /target="_blank"/, 'each opens a tab of its own');
+  }
+  assert.ok(!page.includes('desk.html'));
+  for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg', 'waking.html', 'waking.js', 'wake.js']) assert.ok(existsSync(join(out, file)), file);
   assert.ok(!existsSync(join(out, 'desk.html')));
 });
 
+test('the waiting page goes to the app with what was picked, once the app is up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pictures = [];
+  let at;
+  Object.assign(globalThis, {
+    Image: class { constructor() { pictures.push(this); } },
+    location: { search: '?for=email', replace: (link) => { at = link; } },
+  });
+  await import('../public/waking.js');
+  assert.match(pictures[0].src, /^https:\/\/half-said\.onrender\.com\/icon\.svg\?/);
+  assert.equal(at, undefined);
+  pictures[0].onload();
+  assert.equal(at, 'https://half-said.onrender.com/desk.html?for=email');
+});
+
+test('a tab is for what its link says, and for the form when it says nothing it knows', () => {
+  const code = readFileSync('public/which.js', 'utf8');
+  const open = (search) => {
+    const document = { documentElement: { dataset: {} } };
+    new Function('document', 'location', code)(document, { search });
+    return [document.documentElement.dataset.for, document.title];
+  };
+  assert.deepEqual(open('?for=email'), ['email', 'Write an email | Half-Said']);
+  assert.deepEqual(open('?for=date'), ['date', 'Add a date | Half-Said']);
+  for (const search of ['', '?for=form', '?for=toString']) assert.deepEqual(open(search), ['form', 'Fill a form | Half-Said']);
+});
+
 /** Runs the real talking strip on a stand-in page, so a test can type, press Enter and answer as the server. */
-function openStrip() {
+function openStrip(page = 'form') {
   const parts = {};
   const find = (name) => (parts[name] ??= { value: '', dataset: {} });
   const nothing = () => {};
   const sent = [];
+  const told = [];
+  const on = {};
+  let otherTabs;
   let answer;
   const around = {
     openSound: nothing, paint: nothing, showKept: nothing, desk: { papers: {}, stamped: {} }, localDay: nothing, onChange: nothing, refresh: nothing, sendSound: nothing,
     formNews: nothing, hasForm: nothing, isFormReady: nothing, paintForm: nothing, startForm: nothing,
     connect: ({ onMessage }) => { answer = onMessage; },
-    tell: (m) => sent.push(m.text ? `${m.type}: ${m.text}` : m.type),
-    document: { querySelector: find, querySelectorAll: () => [], fonts: { ready: Promise.resolve(), load: async () => {} } },
-    location: { hash: '' }, addEventListener: nothing, ResizeObserver: class { observe() {} },
+    tell: (m) => { sent.push(m.text ? `${m.type}: ${m.text}` : m.type); told.push(m); },
+    document: { documentElement: { dataset: { for: page } }, querySelector: find, querySelectorAll: () => [], fonts: { ready: Promise.resolve(), load: async () => {} } },
+    BroadcastChannel: class { constructor() { otherTabs = this; } postMessage() { sent.push('(other tabs: stop)'); } },
+    addEventListener: (name, run) => { on[name] = run; }, ResizeObserver: class { observe() {} },
   };
   const code = readFileSync('public/app.js', 'utf8').replace(/^import .*$/gm, '');
   new Function(...Object.keys(around), code)(...Object.values(around));
   const box = find('#typed');
-  return { box, sent, answer, type: (text) => { box.value = text; box.oninput(); }, enter: () => box.onkeydown({ key: 'Enter' }) };
+  return { box, sent, told, on, says: find('#says'), startElsewhere: () => otherTabs.onmessage(), answer, type: (text) => { box.value = text; box.oninput(); }, enter: () => box.onkeydown({ key: 'Enter' }) };
 }
 
 test('Enter pressed before the turn starts counts once it does', (t) => {
@@ -66,9 +102,9 @@ test('Enter pressed before the turn starts counts once it does', (t) => {
   const { box, sent, answer, type, enter } = openStrip();
   type('Email Ravi');
   enter();
-  assert.deepEqual(sent, ['talk']);
+  assert.deepEqual(sent, ['(other tabs: stop)', 'talk']);
   answer({ type: 'talking' });
-  assert.deepEqual(sent, ['talk', 'typing: Email Ravi', 'say: Email Ravi']);
+  assert.deepEqual(sent, ['(other tabs: stop)', 'talk', 'typing: Email Ravi', 'say: Email Ravi']);
   assert.equal(box.value, '');
 });
 
@@ -79,7 +115,7 @@ test('typing on after an early Enter takes that Enter back', (t) => {
   enter();
   type('Email Ravi, no wait');
   answer({ type: 'talking' });
-  assert.deepEqual(sent, ['talk', 'typing: Email Ravi, no wait']);
+  assert.deepEqual(sent, ['(other tabs: stop)', 'talk', 'typing: Email Ravi, no wait']);
   assert.equal(box.value, 'Email Ravi, no wait');
 });
 
@@ -89,6 +125,37 @@ test('words used after a long rest leave the box, so they are not used twice', (
   type('Email Ravi');
   answer({ type: 'talking' });
   t.mock.timers.tick(15_000);
-  assert.deepEqual(sent, ['talk', 'typing: Email Ravi', 'say: Email Ravi', 'stop']);
+  assert.deepEqual(sent, ['(other tabs: stop)', 'talk', 'typing: Email Ravi', 'say: Email Ravi', 'stop']);
   assert.equal(box.value, '');
+});
+
+test('the server is told which page is talking', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { told, type } = openStrip('email');
+  type('Email Ravi');
+  assert.equal(told[0].page, 'email');
+});
+
+test('starting in one tab stops the same person in another, and keeps what they had typed', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { box, sent, says, startElsewhere, answer, type } = openStrip();
+  startElsewhere();
+  assert.deepEqual(sent, [], 'an idle tab has nothing to stop');
+  type('Email Ravi');
+  answer({ type: 'talking' });
+  startElsewhere();
+  assert.equal(sent.at(-1), 'stop');
+  assert.equal(box.value, 'Email Ravi');
+  assert.match(says.textContent, /another tab/);
+});
+
+test('leaving the page gives the turn back, because the browser may keep a page it has left connected', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { sent, on, answer, type } = openStrip();
+  on.pagehide();
+  assert.deepEqual(sent, []);
+  type('Email Ravi');
+  answer({ type: 'talking' });
+  on.pagehide();
+  assert.equal(sent.at(-1), 'stop');
 });

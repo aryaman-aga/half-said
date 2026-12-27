@@ -5,6 +5,14 @@ export function mailLink({ to = '', subject, body }) {
   return `mailto:${address}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.replace(/\r?\n/g, '\r\n'))}`;
 }
 
+const GMAIL_MOST = 8000; // characters. Gmail answers a longer link with an error page
+/** Opens Gmail with the letter written. One too long to fit goes without its text. */
+export function gmailLink({ to = '', subject, body }) {
+  const link = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to.trim())}&su=${encodeURIComponent(subject)}`;
+  const whole = `${link}&body=${encodeURIComponent(body)}`;
+  return whole.length > GMAIL_MOST ? link : whole;
+}
+
 /** Start and end in the shape calendars use. Times are the person's own, with no zone. */
 function span({ when, time }) {
   const start = new Date(`${when}T${time || '00:00'}:00Z`);

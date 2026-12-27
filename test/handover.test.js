@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calendarFile, calendarLink, mailLink, noteText, onePagePdf, splitDraft, whatsAppLink, withGaps, withNames } from '../public/handover.js';
+import { calendarFile, calendarLink, gmailLink, mailLink, noteText, onePagePdf, splitDraft, whatsAppLink, withGaps, withNames } from '../public/handover.js';
 import { combLetters, fit, isTicked } from '../public/ink.js';
 
 test('the mail link carries the address, subject and body whole, in any script', () => {
@@ -10,6 +10,16 @@ test('the mail link carries the address, subject and body whole, in any script',
   assert.equal(query.get('subject'), 'Fees & form?');
   assert.equal(query.get('body'), 'नमस्ते,\r\nSee you = soon');
   assert.ok(!link.includes('+school'), 'a bare plus turns into a space in some mail apps');
+});
+
+test('the Gmail link carries the same letter, and leaves out a text too long for Gmail to open', () => {
+  const letter = { to: 'priya+school@example.com', subject: 'Fees & form?', body: 'नमस्ते,\nSee you = soon' };
+  const { origin, searchParams: q } = new URL(gmailLink(letter));
+  assert.equal(origin, 'https://mail.google.com');
+  assert.deepEqual([q.get('view'), q.get('to'), q.get('su'), q.get('body')], ['cm', letter.to, letter.subject, letter.body]);
+  assert.ok(!gmailLink(letter).includes('+'), 'a bare plus turns into a space');
+  const long = new URL(gmailLink({ ...letter, body: 'क'.repeat(1000) })); // 9 characters of link for each Hindi letter
+  assert.deepEqual([long.searchParams.get('to'), long.searchParams.has('body')], [letter.to, false]);
 });
 
 test('an address cannot smuggle in more recipients or headers', () => {

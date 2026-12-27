@@ -28,6 +28,7 @@ const PING_MS = 25_000; // keeps hosting proxies from closing a quiet socket
 const PAPER = /^(?:form|(?:mail|event|note)\d{1,3})$/;
 const BLANK = /^(?:to|about|attach|language|body|subject|what|when|time|place|title|as|\d{1,3})$/;
 const LANGUAGES = ['hi-IN', 'en-IN'];
+const PAGES = ['form', 'email', 'date'];
 const SHAPES = ['box', 'line', 'comb', 'tick'];
 const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 const isText = (s, most = MAX_TEXT) => typeof s === 'string' && s.length <= most;
@@ -127,7 +128,7 @@ export function createApp({ sarvam, limits: given = {} }) {
       switch (m?.type) {
         case 'talk': {
           if (session.talking || !isDay(m.today) || !LANGUAGES.includes(m.language)) return;
-          wanted = { today: m.today, language: m.language, typed: m.typed === true };
+          wanted = { today: m.today, language: m.language, typed: m.typed === true, page: PAGES.includes(m.page) ? m.page : 'form' };
           if (!line.includes(me)) return queueUp();
           isBack = line[0] === me;
           return;

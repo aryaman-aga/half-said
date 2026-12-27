@@ -24,7 +24,7 @@ You need Node 22 or newer and a Sarvam key.
 - **It reads while you talk.** Saaras sends words as you say them. About once a second, Sarvam 105B gets the words since your last pause and returns only what changed.
 - **Corrections need no undo.** Each reading starts again from the desk as it stood at your last pause, so "Ravi, no wait, Priya" simply ends as Priya.
 - **Code finds the blanks, a model names them.** Plain image code in your browser finds and numbers every box and line. Sarvam Vision reads the print, Gemma says what each number is for, and Clef flags the names it doubts.
-- **You press Send.** The buttons open your own mail app or calendar, or make a PDF. Nothing is sent by this app.
+- **You press Send.** The buttons open Gmail, your own mail app or your calendar, or make a PDF. Nothing is sent by this app.
 
 ## What happens to your data
 

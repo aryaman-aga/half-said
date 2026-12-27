@@ -5,10 +5,22 @@ import { connect, desk, localDay, onChange, refresh, sendSound, tell } from './d
 import { formNews, hasForm, isFormReady, paintForm, startForm } from './form.js';
 
 const $ = (selector) => document.querySelector(selector);
-const WITH_FORM = "Aarav Sharma, class five, nahi, six. Papa ka naam Rakesh Sharma. Yeh form Ravi sir ko email kar do, no wait, Priya ma'am ko. Aur Friday ko picnic calendar mein daal do.";
-const EXAMPLES = {
-  email: "Ravi sir ko email kar do ki main kal nahi aa paungi, no wait, Priya ma'am ko.",
-  date: 'Friday ko picnic calendar mein daal do.',
+const PAGES = {
+  form: {
+    title: 'Say the answers',
+    help: 'Then say who should get the form. For example:',
+    example: "Aarav Sharma, class five, nahi, six. Papa ka naam Rakesh Sharma. Yeh form Ravi sir ko email kar do, no wait, Priya ma'am ko. Aur Friday ko picnic calendar mein daal do.",
+  },
+  email: {
+    title: 'Write an email',
+    help: 'Say who it is for and what it should say. For example:',
+    example: "Ravi sir ko email kar do ki main kal nahi aa paungi, no wait, Priya ma'am ko.",
+  },
+  date: {
+    title: 'Add a date',
+    help: 'Say what it is and which day. For example:',
+    example: 'Friday ko picnic calendar mein daal do.',
+  },
 };
 const TYPING_REST_MS = 15_000;
 const WORD_MS = 230; // about how fast people talk
@@ -21,9 +33,8 @@ let closeMic;
 let isAsking = false; // a question is being played, so the microphone sends silence
 let rest;
 let demo;
-const asked = location.hash.slice(1); // the front page links to one example
-const isAsked = Object.hasOwn(EXAMPLES, asked);
-let example = isAsked ? asked : 'email';
+const page = document.documentElement.dataset.for; // see which.js
+const otherTabs = new BroadcastChannel('half-said');
 
 const say = (text) => { $('#says').textContent = text; };
 
@@ -34,11 +45,6 @@ function show() {
   $('#words').hidden = !isMic;
   $('#typed').hidden = isMic;
   $('#language').disabled = mode !== 'idle';
-  $('#example').textContent = example === 'email' && hasForm() ? WITH_FORM : EXAMPLES[example];
-  for (const choice of document.querySelectorAll('[data-example]')) {
-    choice.ariaPressed = String(choice.dataset.example === example);
-    if (choice.dataset.example === 'email') choice.textContent = hasForm() ? 'Form and email' : 'Email';
-  }
   $('#demo').disabled = mode !== 'idle' || (hasForm() && !isFormReady());
 }
 
@@ -47,7 +53,8 @@ function join(typed) {
   isTyping = typed;
   isEntered = false;
   say('');
-  tell({ type: 'talk', today: localDay(), language: $('#language').value, typed });
+  otherTabs.postMessage('stop'); // or this tab would wait behind the person's own email tab
+  tell({ type: 'talk', today: localDay(), language: $('#language :checked').value, typed, page });
   show();
 }
 
@@ -101,7 +108,7 @@ function finishTyping() {
 }
 
 function typeForMe() {
-  const words = $('#example').textContent.split(' ');
+  const words = PAGES[page].example.split(' ');
   $('#typed').value = '';
   join(true);
   demo = setInterval(() => {
@@ -145,25 +152,21 @@ function onLost() {
   say('The connection dropped. Finish what is here first, because reloading to talk again clears it.');
 }
 
+otherTabs.onmessage = () => { if (mode !== 'idle') { leave(); say('Stopped here, because you started in another tab.'); } };
+addEventListener('pagehide', () => { if (mode !== 'idle') leave(); }); // the browser may keep a page it has left, frozen and still holding the turn
 $('#mic').onclick = talk;
 $('#typed').oninput = () => { isEntered = false; typed(); };
 $('#typed').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) finishTyping(); };
 $('#demo').onclick = typeForMe;
-$('#examples').onclick = ({ target }) => {
-  if (!target.dataset.example) return;
-  example = target.dataset.example;
-  history.replaceState(null, '', `#${example}`); // a reload or a shared link shows the same one
-  show();
-};
 new ResizeObserver(([{ target }]) => document.documentElement.style.setProperty('--talk', `${target.offsetHeight}px`)).observe($('#talk')); // it grows with messages, and must not cover what is above it
 onChange(paint);
 onChange(paintForm);
 onChange(show);
+for (const [part, text] of Object.entries(PAGES[page])) $(`#hint-${part}`).textContent = text;
 startForm();
 showKept();
 connect({ onMessage, onLost, onSound: (samples) => { if (sound && mode === 'talking') sound.play('question', samples); } });
 document.fonts.ready.then(refresh); // the page picture is drawn, so it needs the handwriting to have arrived
 document.fonts.load('20px Kalam', 'aअ').then(refresh);
-if (isAsked) requestAnimationFrame(() => $('#hint').scrollIntoView());
 addEventListener('beforeunload', (e) => { if (Object.keys(desk.papers).some((id) => !desk.stamped[id])) e.preventDefault(); });
 refresh();

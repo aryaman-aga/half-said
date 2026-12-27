@@ -8,7 +8,7 @@ const TIMES = { gap: 10, idle: 15, hold: 60, ask: 40, read: 400, vad: 0 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const newWords = (prompt) => prompt.split('NEW WORDS:\n').at(-1);
 
-async function setup(t, options = {}, more = {}) {
+async function setup(t, options = {}, more = {}, page) {
   const fake = await startFake(options);
   const sent = [];
   const session = new Session({
@@ -20,7 +20,7 @@ async function setup(t, options = {}, more = {}) {
     ...more,
   });
   t.after(() => { session.close(); fake.close(); });
-  session.talk({ today: '2026-12-24', language: 'hi-IN', typed: true });
+  session.talk({ today: '2026-12-24', language: 'hi-IN', typed: true, page });
   const papers = () => sent.findLast((m) => m.type === 'desk')?.papers ?? {};
   const value = (id, blank) => papers()[id]?.blanks[blank]?.value;
   const until = async (check, what = 'it') => {
@@ -463,4 +463,34 @@ test('an email asks for the form only when a form was mentioned or is on the des
     await until(() => papers().mail1?.blanks.to.stage === 'ink');
     assert.equal(value('mail1', 'attach'), 'form', words);
   }
+});
+
+test('on the email page a date is not added, and the person is told where dates go', async (t) => {
+  const { fake, session, sent, papers, value, until } = await setup(t, { read: () => 'mail1.to=Ravi\nmail1.about=fees\nevent1.what=picnic\nevent1.when=friday' }, {}, 'email');
+  session.typing('email Ravi about fees aur Friday ko picnic');
+  await until(() => value('mail1', 'to') === 'Ravi');
+  assert.ok(!sent.some((m) => m.type === 'trouble'), 'not while they are still talking');
+  session.say('email Ravi about fees aur Friday ko picnic calendar mein daal do');
+  await until(() => sent.some((m) => m.type === 'trouble'));
+  assert.deepEqual(Object.keys(papers()), ['mail1']);
+  assert.match(sent.find((m) => m.type === 'trouble').message, /^Dates have their own page/);
+  fake.read = () => 'mail1.to=Priya';
+  session.say('no wait, Priya');
+  await until(() => value('mail1', 'to') === 'Priya');
+  assert.equal(sent.findLast((m) => m.type === 'trouble').message, '', 'it goes once the next sentence belongs here');
+});
+
+test('on the email page no email can wait for a form that is not there', async (t) => {
+  const { session, sent, papers, until } = await setup(t, { read: () => 'mail1.to=Ravi\nmail1.attach=form' }, {}, 'email');
+  session.say('yeh form Ravi ko email kar do');
+  await until(() => sent.some((m) => m.type === 'trouble'));
+  assert.equal(papers().mail1.blanks.attach, undefined);
+  assert.match(sent.find((m) => m.type === 'trouble').message, /^Forms have their own page/);
+});
+
+test('on the date page an email is not started', async (t) => {
+  const { session, sent, papers, value, until } = await setup(t, { read: () => 'mail1.to=Ravi\nevent1.what=picnic\nevent1.when=friday' }, {}, 'date');
+  session.say('Friday ko picnic, Ravi ko email karo');
+  await until(() => value('event1', 'what') === 'picnic' && sent.some((m) => m.type === 'trouble'));
+  assert.deepEqual(Object.keys(papers()), ['event1']);
 });

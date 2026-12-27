@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f5a4a">
 <title>Half-Said</title>
+<script src="which.js"></script>
 <meta name="description" content="Fill forms, write emails and add dates by talking.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -23,7 +24,8 @@
 
 <main>
   <section id="form" aria-labelledby="form-title">
-    <div class="sheet" data-step="empty">
+    <div class="sheet start" data-step="empty">
+      <div class="sample" aria-hidden="true"><img src="sample-form.svg" alt="" width="1400" height="1980"></div>
       <h2 id="form-title">Fill a form</h2>
       <p>Use a photo of a blank form, one page long.</p>
       <div class="row">
@@ -77,12 +79,9 @@
 
   <section id="cards" aria-label="Emails and dates">
     <div class="hint" id="hint">
-      <h2>Say something like this</h2>
-      <div class="row" id="examples" role="group" aria-label="Examples">
-        <button type="button" class="on-mat" data-example="email">Email</button>
-        <button type="button" class="on-mat" data-example="date">Date</button>
-      </div>
-      <p class="hand" id="example" lang="hi-Latn"></p>
+      <h2 id="hint-title"></h2>
+      <p id="hint-help"></p>
+      <p class="hand" id="hint-example" lang="hi-Latn"></p>
       <button type="button" class="on-mat" id="demo">Try this example</button>
     </div>
     <div id="kept" hidden><h2>Saved</h2></div>
@@ -95,9 +94,12 @@
     <button type="button" id="mic"><span class="dot" aria-hidden="true"></span><span id="mic-text">Start talking</span></button>
     <p id="words" class="hand" hidden></p>
     <input id="typed" class="hand" aria-label="Or type here and press Enter" placeholder="Or type here and press Enter" autocomplete="off" maxlength="1500">
-    <label class="language"><span>I speak</span>
-      <select id="language" aria-label="I speak"><option value="hi-IN">Hindi or a mix</option><option value="en-IN">English</option></select>
-    </label>
+    <div class="language"><span id="i-speak">I speak</span>
+      <fieldset id="language" aria-labelledby="i-speak">
+        <label><input type="radio" name="language" value="hi-IN" checked>Hindi or mix</label>
+        <label><input type="radio" name="language" value="en-IN">English</label>
+      </fieldset>
+    </div>
   </div>
 </footer>
 

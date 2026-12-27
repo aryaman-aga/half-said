@@ -19,6 +19,7 @@ const DRAFT_MS = 20_000;
 const PRINT_MS = 15_000;
 const NAMING_MS = 45_000;
 const HIDDEN = /^note/; // lists and notes: the real 105B mixes them up and loses lines, see CLAUDE.md
+const NOT_HERE = { email: { event: 'Dates', attach: 'Forms' }, date: { mail: 'Emails' } }; // what each page leaves to the others
 const REMEMBERED = 4000; // characters of earlier talk kept as background
 const DOUBT = 0.6;
 const FULL_NUMBER = 10; // digits. Nothing longer is likely to follow
@@ -75,6 +76,8 @@ export class Session {
   #gone = new AbortController();
   #ear = null;
   #day = { today: '', language: 'hi-IN' };
+  #page = 'form'; // or email or date. The form page takes all three
+  #elsewhere; // what they were last told belongs on another page
   talking = false;
 
   constructor({ sarvam, send, sendAudio, budget, times, onStop }) {
@@ -88,9 +91,11 @@ export class Session {
 
   // --- talking ---
 
-  talk({ today, language, typed = false }) {
+  talk({ today, language, typed = false, page = 'form' }) {
     if (this.talking) return;
     this.talking = true;
+    this.#page = page;
+    this.#elsewhere = undefined;
     this.#day = { today, language };
     this.#later('talk', TALK_MS, () => this.stop('time'));
     if (typed) return;
@@ -205,9 +210,12 @@ export class Session {
     try {
       const messages = readingPrompt({ desk: this.#base, before: this.#before, words, last: this.#last.answer, asked: this.#asking.text, today: this.#day.today });
       const changes = [];
+      let elsewhere;
       const answer = await this.#lines(messages, reading.abort.signal, (change) => {
         if (isStale()) return;
         if (change.blank === 'attach' && !mayAttach({ desk: this.#base, before: this.#before, words })) return;
+        const not = NOT_HERE[this.#page]?.[change.blank === 'attach' ? 'attach' : (change.id ?? change.drop).replace(/\d+$/, '')];
+        if (not) { elsewhere = not; return; }
         changes.push(change);
         // The lines still to come are taken from the last reading, so nothing blinks out while this one streams in.
         this.#show(mark(reading.shown, apply(this.#base, [...this.#last.changes, ...changes])));
@@ -218,6 +226,10 @@ export class Session {
       this.#last = { answer, changes };
       const next = mark(reading.shown, apply(this.#base, changes), settle);
       if (settle) this.#settle(next, raw, words, reading.count);
+      if (settle && elsewhere !== this.#elsewhere) {
+        this.#elsewhere = elsewhere;
+        this.send({ type: 'trouble', message: elsewhere ? `${elsewhere} have their own page. Open it from the front page.` : '' });
+      }
       this.#show(next);
       this.#work();
     } catch (error) {

@@ -12,6 +12,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Engine and server (`server/`) | built, tested against a stand-in Sarvam |
 | Front page and desk (`public/`) | built, checked in the built-in browser at desktop and phone size with a stand-in microphone |
 | Screen clean-up (25 Dec) | less text, one main button per paper, one type scale. Checked at 1440, 1280, 1024, 768 and 390 px against a stand-in Sarvam |
+| A page each for form, email and date (27 Dec) | built, each opens in its own tab. Checked in Chrome at 390, 768, 1024 and 1440 px against a stand-in Sarvam, and wrong-page requests on real Sarvam by typing. **Not tried:** Gmail while signed in, a real phone |
 | Independent review (24 Dec) | 15 problems found, all fixed. Server fixes have tests, browser fixes were checked by hand or by reading |
 | Tested with a real Sarvam key | **yes, by typing (25 Dec).** In the app: sample form read in 3.2 s, then form, email and calendar filled from one sentence, the email 3.1 s before it ended. `npm run check` passes. 105B readings take 0.1 to 0.2 s. 47 everyday sentences, some tried twice: 62 of 67 tries right. **26 Dec:** single tick sentences 24 of 24, corrections after a pause 10 of 12 (food all right, the misses were gender and bus) |
 | Lists and notes | **hidden (25 Dec)**: they failed 4 runs out of 4 on real 105B. The code and its tests are still there |
@@ -43,8 +44,10 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | `server/sarvam.js` | the Sarvam calls |
 | `server/index.js` | page files, the desk socket, the queue, spending limits |
 | `public/index.html`, `home.css`, `home.js` | the front page |
-| `scripts/build-front.js` | copies the front page to `front/` for its own address, with its buttons opening the live app |
+| `scripts/build-front.js` | copies the front page to `front/` for its own address, with its buttons opening the waiting page |
 | `public/desk.html`, `style.css`, `app.js` | the desk and the talking strip |
+| `public/which.js` | which of the three pages this is, from `?for=form`, `email` or `date`, set before anything is drawn |
+| `public/wake.js`, `waking.html`, `waking.js` | wake the sleeping app, and the page that waits for it in the new tab |
 | `public/base.css` | colours, type and buttons for both pages |
 | `public/desk.js` | what is on the desk now, shared by the screens |
 | `public/cards.js`, `form.js` | emails and dates (and the hidden lists and notes); the paper form |
@@ -69,6 +72,11 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Each reading covers the words since the last pause and returns only changes.** Plain code reapplies them to the desk as it stood at that pause. A full list every time was dropped: it gets slower as the form grows, and one missed line would delete a paper.
 - **The model never gives positions on a form.** Code finds and numbers the boxes, the model only names the numbers.
 - **The front page tells one story:** fill the form, then email it. A date comes after, as an extra. Mentor feedback on 25 Dec: stay niche.
+- **One page file, three uses (27 Dec, asked for by the user).** `which.js` puts `data-for` on the page and the styles, words and example follow it. The form page keeps the whole story, with its email and dates. The email and date pages make only their own kind.
+- **What belongs on another page is dropped by code** (`NOT_HERE` in `session.js`), and the person is told at the pause. The prompts do not know about pages, because changing one rule moves others.
+- **"Open in Gmail" is the main button on a computer.** It opens Gmail with the email written, and the person presses Send. Really sending would need a Google sign-in, Google's review of the app, and breaking rule 1. Phones do not get it, because there the link opens the inbox, not the email.
+- **Starting in one tab stops the person's other tab** (`otherTabs` in `app.js`), and leaving a page gives the turn back. Without both, someone who wrote an email and then opened the form page was told "Someone else is talking".
+- **Language is a two-way switch, not a menu** (the user's choice): both answers show, and it takes one tap.
 - **Lists and notes are hidden in three places:** `HIDDEN` in `session.js` drops them, rule 12 in `prompts.js` skips them, and the pages no longer offer them. Saved ones still show in the browser that saved them, from `localStorage`.
 - **A tick that was heard must be confirmed, like a name.** It is marked red and holds back the PDF. A wrong food or allergy tick is easy to miss.
 - **Code keeps one of two opposite squares ticked** (`settleOpposites`): veg and non-veg, yes and no, male and female, boy and girl. Asking the model to do it, by rule or by example, made other ticks worse. Other choices, such as blood groups, can still end up with two ticks, both marked red.
@@ -80,7 +88,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **"Started 0.5 s before you finished" stays, but quiet.** It shows judges the main idea and helps nobody else.
 - **A second form starts empty.** Only words said while no form was on the desk are read again for a new one.
 - **Hosted on Render's free plan in Singapore.** Every push to `main` goes live by itself. Settings live in Render, not in the repo: `SARVAM_API_KEY`, `TRUST_PROXY=1`, `MAX_TALKS_PER_DAY=60`, `MAX_FORMS_PER_DAY=40`.
-- **The front page also has its own free Render static site, https://halfsaid.onrender.com, which never sleeps. That is the link to share.** Build command `node scripts/build-front.js`, publish folder `front`. It wakes the app while people read, and a yellow slip says so if they press a button too soon.
+- **The front page also has its own free Render static site, https://halfsaid.onrender.com, which never sleeps. That is the link to share.** Build command `node scripts/build-front.js`, publish folder `front`. It wakes the app while people read. A button pressed too soon opens `waking.html` in the new tab, which goes on to the app by itself. The tab has to open on the press, or the browser blocks it.
 - **The app does not ping itself to stay awake.** Render's acceptable use policy bans getting around usage limits, and staying awake all month would use 744 of the 750 free hours that all the user's Render apps share.
 
 ## Gotchas
@@ -95,7 +103,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Real 105B copies whatever the prompt shows it.** Example names landed on real forms, "drop mail1" deleted good emails, plain emails asked for a form. So `reading()` shows only lines that can apply now, examples are earlier chat turns with blanks numbered from 41, and `mayAttach` checks that a form was mentioned.
 - **Changing one prompt rule moves others.** Try everyday sentences on the real model several times each, once is not enough. More than about 55 calls a minute gives errors that look like wrong answers.
 - **"nahi" makes 105B take back its own last answer.** Shown "Non-vegetarian=yes" as YOUR LAST ANSWER, it heard "nahi, non veg" and wrote no. So `withoutTicks` leaves ticks out of it. Test corrections the way the app reads them: said before, a live reading, then the pause. Single readings passed 48 of 48 while the app was wrong.
-- **Still wrong at times:** "nahi, ladka hai" also ticks an unrelated "Bus needed: No", and "bus chahiye" once ticked No (both marked red). "Isko Priya ko bhej do" may miss the form unless they say "form", and "Email Meena ko bhejna" after a pause makes a second email instead of changing the first.
+- **Still wrong at times:** "nahi, ladka hai" also ticks an unrelated "Bus needed: No", and "bus chahiye" once ticked No (both marked red). "Isko Priya ko bhej do" may miss the form unless they say "form", and "Email Meena ko bhejna" after a pause makes a second email instead of changing the first. A calendar entry loses its name at the pause ("Friday ko picnic calendar mein daal do", 12 of 12 tries on 27 Dec): shown its last answer, the model repeats only the date.
 - **Turning thinking off on `sarvam-105b` is `reasoning_effort: 'none'`,** in lower case. The docs say `None`, which fails. We use `sarvam-105b-conversations`: it did as well and is faster.
 - **The key goes in `.env`, never `.env.example`.** The example file is published.
 - **Sarvam 105B: 60 requests a minute for the whole account** on pay-as-you-go. One live talker can use most of it, so one person talks at a time.
@@ -103,6 +111,8 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Sarvam Vision gives positions per block, and a table is one block.** It cannot tell you where the empty boxes are.
 - **Document AI keeps uploads for 45 days by default** (another docs page says 8).
 - **Mail links cannot carry a file, and share sheets cannot carry an address.** So an email with the form attached needs one paste.
+- **Gmail refuses a long link:** 8,173 characters worked and about 9,000 gave an error page. Over 8,000, `gmailLink` leaves the text out and the page says to copy it.
+- **`.claude/launch.json` is in the repo.** Changing it to try something shows up in `git status`.
 - **Numbers side by side:** 10 or 12 digits in groups are one number, otherwise a piece of 6 digits or more stands alone. "500, 2000, 3000" still becomes one placeholder, and comes back as said.
 - **Still visible to the model:** the first digits of a number said in pieces with pauses over 1.2 s, until 6 digits have been said.
 - **A form coming or going must abort the reading in flight** (`#readAgain`), or answers land on the wrong form.

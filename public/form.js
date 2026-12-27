@@ -89,7 +89,7 @@ async function flatten() {
   await settle();
   blanks = findBlanks(greyOf(page), page.width, page.height);
   state = blanks.length ? 'reading' : 'failed';
-  if (blanks.length) tell({ type: 'form', language: $('#language').value, plain: jpegOf(page), marked: jpegOf(numbered(page, blanks)), blanks: blanks.map(({ n, type: shape, cells }) => ({ n, type: shape, cells })) });
+  if (blanks.length) tell({ type: 'form', language: $('#language :checked').value, plain: jpegOf(page), marked: jpegOf(numbered(page, blanks)), blanks: blanks.map(({ n, type: shape, cells }) => ({ n, type: shape, cells })) });
   refresh();
 }
 

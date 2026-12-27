@@ -1,6 +1,6 @@
 // The emails and calendar entries.
 import { addressOf, desk, download, fill, isLocked, isSettled, isTyped, kept, linesOf, make, saveNotes, setAddress, setMe, stageOf, stamp, tell, type, unstamp, valueOf, wasOf } from './desk.js';
-import { calendarFile, calendarLink, mailLink, noteText, splitDraft, whatsAppLink, withGaps, withNames } from './handover.js';
+import { calendarFile, calendarLink, gmailLink, mailLink, noteText, splitDraft, whatsAppLink, withGaps, withNames } from './handover.js';
 import { approvedForm, checkForm, hasForm } from './form.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -9,6 +9,7 @@ const hint = $('#hint');
 const cards = new Map(); // paper ID to its element
 let half = null; // an address still being typed: { id, name, before }
 let isSharing = false; // the share sheet is open, so a second press must not start another
+const hasGmail = !matchMedia('(hover: none) and (pointer: coarse)').matches; // on a phone the link opens the inbox, not the letter. Its mail app does better
 const BLANKS = { mail: ['to'], event: ['what', 'when', 'time', 'place'], note: ['title'] };
 
 const eventOf = (id) => Object.fromEntries(BLANKS.event.map((blank) => [blank, valueOf(id, blank)]));
@@ -70,6 +71,19 @@ function setStamp(card, isOn) {
 }
 
 // --- handing a finished paper over ---
+
+function openGmail(id) {
+  const letter = letterOf(id);
+  const pdf = valueOf(id, 'attach') && approvedForm();
+  if (pdf) download(pdf, pdf.name);
+  const link = gmailLink(letter);
+  open(link, '_blank', 'noopener');
+  const steps = [
+    !link.includes('&body=') && 'The email was too long to go along, so copy it from here',
+    pdf && `Attach ${pdf.name}, which has just downloaded`,
+  ].filter(Boolean).join('. ');
+  stamp(id, `Opened in Gmail. ${steps ? `${steps}, then press Send.` : 'Press Send there.'}`);
+}
 
 async function handOverMail(id) {
   const { to, subject, body } = letterOf(id);
@@ -252,10 +266,11 @@ function paintFoot(card, id, kind) {
   if (!wait && isFailed) wait = 'The email could not be written. Try again, or type it yourself.';
   if (!wait && !isReady) wait = valueOf(id, 'about') || valueOf(id, 'attach') ? 'Writing…' : 'Say or type what it is about.';
   if (!wait && needsForm && !hasForm()) wait = 'Add the form first.';
-  const label = needsForm ? 'Check the form' : 'Open my mail app';
-  const note = wait || (needsForm || to ? '' : 'No address yet. You can also add it in your mail app.');
+  const label = needsForm ? 'Check the form' : hasGmail ? 'Open in Gmail' : 'Open my mail app';
+  const note = wait || (needsForm || to ? '' : 'No address yet. You can add it before you press Send.');
   foot(card, `${label}|${wait}|${note}|${isFailed}`, note && make('p', { textContent: note }), make('div', { className: 'row' },
-    button(label, () => handOverMail(id), { disabled: Boolean(wait), className: needsForm ? 'quiet' : '' }), // the form has the main button until it is checked
+    button(label, () => (needsForm ? checkForm() : hasGmail ? openGmail(id) : handOverMail(id)), { disabled: Boolean(wait), className: needsForm ? 'quiet' : '' }), // the form has the main button until it is checked
+    hasGmail && !needsForm && button('Open my mail app', () => handOverMail(id), { disabled: Boolean(wait), className: 'quiet' }),
     isFailed && button('Try again', () => { delete desk.drafts[id]; tell({ type: 'redraft', id }); paint(); }, { className: 'quiet' }), aside));
 }
 
