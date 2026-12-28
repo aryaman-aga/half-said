@@ -16,6 +16,8 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Answering a letter (28 Dec) | built, at `/reply`, asked for by the user. On real models, in the browser: 4 of 4 invented letters read right (sender, what it asks, last day), one in Hindi, one with a planted instruction, which was ignored. The sample took 3.0 s. **Not tried:** a photo of a real letter. Spoken to once by the user, without a photo: it wrote nothing on screen. Fixed the same day |
 | Front page redesigned (28 Dec) | two scenes to watch, the four jobs as four papers, privacy as a filled form. Checked in the built-in browser at 375, 768, 1024, 1200 and 1440 px |
 | Four faults a cold judge found (28 Dec) | all fixed, in the app and with tests. On real models: an allergy lands on the form 10 of 10, typed. The rest of a name correction now reaches the letter 2 of 2, though the letter keeps what it takes back too, see Gotchas |
+| A Tamil tester's three faults (28 Dec) | all fixed, with tests: an 11 digit phone number in the Aadhaar blank, the app's own question as the address, and an email to "Aj" nobody asked for. Replayed on real models in all ten languages, once each: right in 10 of 10, with invented words and a stand-in microphone. The exact "Aj" email never came back, but unasked emails did, and are now blocked. **Not tried:** the fix on a real phone |
+| Trying to break it (28 Dec) | about 22,000 random messages to the engine, floods and odd messages to the server, and the four pages with bad files, fast clicks, two tabs, dead Sarvam, people vanishing. One crash found and fixed (cancelling the only calendar entry). A second reviewer then found 14 more faults, most of them in the first version of these fixes. All fixed, with tests |
 | Independent review (24 Dec) | 15 problems found, all fixed. Server fixes have tests, browser fixes were checked by hand or by reading |
 | Tested with a real Sarvam key | **yes, by typing (25 Dec).** In the app: sample form read in 3.2 s, then form, email and calendar filled from one sentence, the email 3.1 s before it ended. `npm run check` passes. 105B readings take 0.1 to 0.2 s. 47 everyday sentences, some tried twice: 62 of 67 tries right. **26 Dec:** single tick sentences 24 of 24, corrections after a pause 10 of 12 (food all right, the misses were gender and bus) |
 | Accounts (28 Dec) | built: Google sign-in, past emails and forms, sign-off, usage, pricing. Tested with a real local Postgres, a stand-in Google and a stand-in Sarvam. Joined with the five-people, letter and "New email" work the same day, and tried again in the browser with stand-ins. A real Google sign-in works on the live app (28 Dec, the user). **Not confirmed there:** an email saved to the history |
@@ -41,7 +43,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 
 | | |
 |---|---|
-| `npm test` | all tests, about 7 s, costs nothing |
+| `npm test` | all tests, about 20 s, costs nothing |
 | `npm run check` | calls each model with the real key, times it, checks the answers |
 | `npm start` | the app on port 3001 |
 | `npm run fake` | stand-in Sarvam on port 9998. Then `SARVAM_API_KEY=fake SARVAM_BASE=http://127.0.0.1:9998 npm start` |
@@ -52,6 +54,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 |---|---|
 | `server/session.js` | one visitor: hears, decides when to read, settles at a pause, drafts, asks. Start here |
 | `server/desk.js` | every rule about what speech may change. Pure functions |
+| `server/answers.js` | what may count as an answer, in every language: the app's own question, hums, who asked for an email, which blank a number was meant for. Pure functions |
 | `server/names.js` | how names sound in Hindi and English letters: wrong names, who is speaking, closings, and the words that only ask for the email. Pure functions |
 | `server/prompts.js` | every prompt, and reading the form names back |
 | `server/letter.js` | what is asked about a photographed letter, and what code checks in the answer. Pure functions |
@@ -119,6 +122,12 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **A letter's reference is hidden whole** (`Numbers.keep`). `mask` tidied "THC/26/40817" into "THC/2640817".
 - **With a form on the desk, a message nobody asked to send is asked about again with only the form in sight** (`#forForm`, `asksToWrite`). 105B put "dhool se allergy hai" in the email 3 times out of 3 while it could see one. A bare "yes" is replaced by their own words, because it hides what the allergy is.
 - **A new name keeps the rest of the correction** (`besidesTheName`): "Imran ko bhejo, aur projector ki zaroorat nahi hai" used to lose the projector.
+- **With a form on the desk, an email needs someone to ask for one** (`asksForMail`), and so does a new recipient or date while a question waits. Otherwise a name said for the form became an email. More of the message may still arrive as a second email, for `goOn` to join.
+- **A number goes only where the words put it** (`#fitting`, `#halfNumber`): into an ID blank only if they named it, never into a name, and the rest of a number goes after its first half without asking the model. If nothing fits, they are told.
+- **A phone number needs 10 digits and an Aadhaar number 12,** or it is marked red and holds back the PDF (`wrongLength`). It is kept as heard, because only the person knows which digit is wrong.
+- **The app's own question is cut from what it hears** (`withoutQuestion`), and only the whole of it. "Pita ka naam Rakesh hai" repeats most of "Pita ka naam kya hai?", and an earlier version threw it away.
+- **A bare name at the start is the student's** (`isUnspoken`). 105B gave "Arun Kumar, class six" to the father 4 times in 4.
+- **When Sarvam is down, the page says so** (`isDown`) and does not blame the photo.
 - **The model never gives positions on a form.** Code finds and numbers the boxes, the model only names the numbers.
 - **The front page opens on the form,** and a second scene answers a letter. **"Write an email" stays among the buttons at the top** (28 Dec, asked for by the user, after a redesign had moved it down). Dates come after. Mentor feedback on 25 Dec: stay niche.
 - **One page file, three uses (27 Dec, asked for by the user).** `which.js` puts `data-for` on the page and the styles, words and example follow it. The form page keeps the whole story, with its email and dates. The email and date pages make only their own kind.
@@ -191,6 +200,10 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **`.claude/launch.json` is in the repo.** Changing it to try something shows up in `git status`.
 - **Numbers side by side:** 10 or 12 digits in groups are one number, otherwise a piece of 6 digits or more stands alone. "500, 2000, 3000" still becomes one placeholder, and comes back as said.
 - **Still visible to the model:** the first digits of a number said in pieces with pauses over 1.7 s (1.2 s when typed), until 6 digits have been said.
+- **The microphone hears the app's voice.** Saaras wrote its question down word for word in all five languages tried. The page stays silent for the voice and a moment after (`tail`), and the server cuts what still gets through.
+- **Partials spell numbers out in the person's own script,** so every language needs its digit words in `numbers.js`, or they reach the model unhidden.
+- **`\b`, `\w` and `\W` know no Indian letters.** Use `wordOf` in `answers.js`, and look for names that hold the word: को is in कोमल, નામ is in સરનામું (address).
+- **105B is shown no "drop"** (`withoutTicks`), or "nahi, picnic rehne do" makes it bring the picnic back.
 - **A form coming or going must abort the reading in flight** (`#readAgain`), or answers land on the wrong form.
 - **The page's CSP blocks inline styles.** Use classes, or set `.style` from a script.
 - **A hidden browser tab gets no animation frames and no focus events, and `image.decode()` stalls.** Never wait on frames or focus alone. In the built-in browser, take a screenshot to wake the page.

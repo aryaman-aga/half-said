@@ -84,7 +84,7 @@ Speak in Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, T
 
 ## Tests
 
-`npm test` runs everything in about 7 seconds, with no key and no cost.
+`npm test` runs everything in about 20 seconds, with no key and no cost.
 
 ---
 

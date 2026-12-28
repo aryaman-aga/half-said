@@ -80,7 +80,7 @@ function tidy(paper, blank, value) {
   if (paper.kind === 'note' && isLine(blank) && !paper.blanks[blank] && Object.keys(paper.blanks).filter(isLine).length >= MOST_LINES) return null;
   if (paper.kind !== 'form') return value;
   const field = paper.fields.find((f) => String(f.n) === blank);
-  return field && !EMPTY_FOREVER.includes(field.kind) ? value : null;
+  return field && !EMPTY_FOREVER.includes(field.kind) ? value.replace(/(?<=^[^.]*)[\s,.।]+$/, '') || null : null; // the full stop ends their sentence, not the answer
 }
 
 const OPPOSITES = ['yes no', 'male female', 'boy girl'];
@@ -147,8 +147,8 @@ export function apply(base, changes) {
   return { papers };
 }
 
-const CALENDAR = /calend[ae]r|remind|yaad dila|कैले(?:ं|ण्|न्)डर|रिमाइंड|याद दिला/i;
-export const MAIL_WORD = /mail|मेल/i;
+export const CALENDAR = /calend[ae]r|remind|yaad dila|क[ैॅ]ले(?:ं|ण्|न्)डर|रिमाइंड|याद दिला|आठवण|காலண்டர்|காலெண்டர்|கேலெண்டர்|நாட்காட்டி|நினைவூட்ட|క్యాలెండర్|గుర్తు చేయ|గుర్తుచేయ|ಕ್ಯಾಲೆಂಡರ್|ನೆನಪಿಸ|കലണ്ടർ|കലണ്ടറ|ഓർമ്മിപ്പിക്ക|ক্যালেন্ডার|মনে করি|ક[ેૅ]લેન્ડર|યાદ અપાવ|କ୍ୟାଲେଣ୍ଡର|ମନେ ପକା|ਕੈਲੰਡਰ|ਯਾਦ ਕਰਾ/i;
+export const MAIL_WORD = /mail|मेल|மெயில்|மின்னஞ்சல்|మెయిల్|ಮೇಲ್|മെയിൽ|മെയില|মেল|মেইল|મેલ|મેઇલ|મેઈલ|ମେଲ|ਮੇਲ/i;
 const ANOTHER = /(?:another|second|separate|new|ek aur|d[ou]+sr[aei]|alag|एक और|दूसर[ाीे]|अलग|नय[ाी])\s+(?:(?:se|से)\s+)?(?:e-?mail|mail|ई-?मेल|मेल)/i;
 /** "Client ko bhi bata dijiyega" asks the reader to tell the client. It is no email to the client. */
 const asksReader = (words) => !MAIL_WORD.test(words) && /(?:^|\s)(?:बता|कह|बोल|दे|bata|keh|bol|de)\s*(?:दीजि|देना|dij|dena)|\b(?:please|also|kindly) (?:tell|ask|inform|let)\b/i.test(words);
@@ -224,7 +224,7 @@ export function goOn(base, changes, words) {
   const titled = subject && (letter ?? all.findLast((c) => c.id?.startsWith('mail'))?.id ?? open.at(-1)?.[0]);
   if (titled) asked.push({ id: titled, blank: 'subject', value: subject });
 
-  const isOnlyMessage = asked.every((c) => c.id === letter && (['about', 'subject', 'me'].includes(c.blank) || plain(base.papers[c.id]?.blanks[c.blank]?.value ?? '') === plain(c.value)));
+  const isOnlyMessage = asked.every((c) => c.id && c.id === letter && (['about', 'subject', 'me'].includes(c.blank) || plain(base.papers[c.id]?.blanks[c.blank]?.value ?? '') === plain(c.value)));
   const old = base.papers[letter]?.blanks.to?.value;
   const to = asked.findLast((c) => c.id === letter && c.blank === 'to')?.value;
   const isRenamed = old && to && message(letter) && plain(old) !== plain(to) && asked.every((c) => c.id === letter && ['to', 'about', 'subject', 'me'].includes(c.blank));
@@ -244,7 +244,7 @@ export function goOn(base, changes, words) {
 export function skipped(base, changes, words, isSigned) {
   const letter = openLetter(base);
   const isKnown = ({ id, blank, value }) => id === letter && ((blank === 'me' && closing(words).me) || (blank === 'about' && isSigned) || plain(base.papers[id].blanks[blank]?.value ?? '') === plain(value ?? ''));
-  return !base.papers.form && closing(words).said && changes.every(isKnown) ? letter : undefined;
+  return letter && !base.papers.form && closing(words).said && changes.every(isKnown) ? letter : undefined;
 }
 
 /** The last reading's changes that this one left out of a paper it goes on with. The real model often repeats only what is new. */

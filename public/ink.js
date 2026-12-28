@@ -7,6 +7,20 @@ const NOT = /^(?:no|nahi|nahin|nhi|not|false|नहीं|नही|ना)?$/i;
 
 export const isTicked = (value) => !NOT.test(value.trim());
 
+export const PHONE = /phone|mobile|whatsapp|फ\u093C?ोन|मोबाइल|दूरभाष|தொலைபேசி|கைபேசி|போன்|ఫోన్|మొబైల్|ಫೋನ್|ದೂರವಾಣಿ|ಮೊಬೈಲ್|ഫോൺ|മൊബൈൽ|ফোন|মোবাইল|ફોન|મોબાઇલ|ଫୋନ|ମୋବାଇଲ|ਫ\u0A3C?ੋਨ|ਮੋਬਾਈਲ/i;
+const LENGTHS = [ // a mobile number linked to Aadhaar is a phone number
+  [10, 'A phone number', PHONE],
+  [12, 'An Aadhaar number', /aa?dha+r|आधार|ஆதார்|ఆధార్|ಆಧಾರ್|ആധാർ|আধার|આધાર|ଆଧାର|ਆਧਾਰ/i],
+];
+/** What is odd about a number that was heard, or nothing. People miscount their digits, and so does the microphone. */
+export function wrongLength(label, value) {
+  const digits = value.replace(/\D/g, '');
+  if (digits.length < 3 || /\p{L}/u.test(value)) return ''; // "No. of mobile phones: 2"
+  const [length, name] = LENGTHS.find(([, , pattern]) => pattern.test(label.normalize('NFC'))) ?? [];
+  const has = (length === 10 ? digits.replace(/^(?:91|0)(?=\d{10}$)/, '') : digits).length;
+  return length && has !== length ? `${name} has ${length} digits. This has ${has}.` : '';
+}
+
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 /** "14 August 2017" as 14082017 for eight squares, or 140817 for six. */
 function dateDigits(text, cells) {

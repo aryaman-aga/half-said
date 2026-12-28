@@ -43,6 +43,10 @@ let isEntered = false; // Enter was pressed before the turn started, so it count
 let sound;
 let closeMic;
 let isAsking = false; // a question is being played, so the microphone sends silence
+/** The loudspeaker is a little behind, so the microphone waits a moment longer. */
+function hearAgain() {
+  if (isAsking === 'ending') setTimeout(() => { if (isAsking === 'ending' && !sound?.busy) isAsking = false; }, sound?.tail ?? 0);
+}
 let rest;
 let demo;
 const page = document.documentElement.dataset.for; // see which.js
@@ -121,7 +125,7 @@ async function talk() {
   showWords('');
   try {
     sound ??= await openSound();
-    sound.onEmpty = () => { if (isAsking === 'ending') isAsking = false; };
+    sound.onEmpty = hearAgain;
     closeMic = await sound.openMic(
       (chunk) => { if (mode === 'talking') sendSound(isAsking ? new Int16Array(chunk.length) : chunk); },
       () => { leave(); say('The microphone was unplugged or switched off. Press Start talking to continue.'); },
@@ -196,7 +200,7 @@ function onMessage(m) {
       showWords(m.text);
       return show();
     case 'ask': isAsking = true; return say(m.text);
-    case 'asked': isAsking = sound?.busy ? 'ending' : false; return;
+    case 'asked': isAsking = 'ending'; if (!sound?.busy) hearAgain(); return;
     case 'trouble': return say(m.message);
     case 'refused': if (m.what === 'talk') rested(); return say(m.message);
     case 'stopped': if (mode !== 'idle' && m.why !== 'asked') rested(); if (WHY[m.why]) say(WHY[m.why]); return;

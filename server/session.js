@@ -1,5 +1,7 @@
 // One visitor: hears words, decides when to read them, and keeps the desk. Start here.
-import { apply, dayOf, emptyDesk, goOn, isStillSaid, leftOut, MAIL_WORD, mark, openLetter, skipped, parseLine, setForm, steady } from './desk.js';
+import { PHONE } from '../public/ink.js';
+import { apply, CALENDAR, dayOf, emptyDesk, goOn, isStillSaid, leftOut, MAIL_WORD, mark, openLetter, skipped, parseLine, setForm, steady } from './desk.js';
+import { asksForMail, isNoise, isOnlyRelation, isParent, isUnspoken, namesBlank, namesId, saysNo, withoutQuestion } from './answers.js';
 import { asHeard, closing, isMyself, isPronoun, latin, plain, speaking, withoutAsking } from './names.js';
 import { letterPrompt, parseLetter } from './letter.js';
 import { digitsIn, lastRun, Numbers, startsWithDigit } from './numbers.js';
@@ -42,12 +44,16 @@ const PERSON = "(?:father|mother|parent|guardian|husband|wife|spouse|son|daughte
 const ONLY_A_PERSON = new RegExp(`^${PERSON}(?:\\s*(?:/|,|or|and|या)\\s*${PERSON})*$`, 'i');
 
 /** The safety rules follow a blank's kind, so they must not depend on a model, or a person, naming it well. */
-const kindOf = (label) => (/\bsign|thumb|हस्ताक्षर|अंगूठ/i.test(label) ? 'sign'
-  : /photo(?!\s*id)|फोटो/i.test(label) ? 'photo'
-    : /office use|कार्यालय/i.test(label) ? 'office'
-      : /aadha|आधार|\bpan\b|passport|account|खाता|card|voter|licen[cs]e/i.test(label) ? 'id'
-        : /name|naam|नाम/i.test(label) || ONLY_A_PERSON.test(label) ? 'name' : 'text');
+const kindOf = (label) => (/\bsign|thumb|हस्ताक्षर|स्वाक्षरी|अंगूठ|கையொப்ப|கையெழுத்து|సంతక|ಸಹಿ(?!ತ)|ഒപ്പ്|স্বাক্ষর|দস্তখত|હસ્તાક્ષર|ସ୍ୱାକ୍ଷର|ଦସ୍ତଖତ|ਦਸਤਖਤ|ਹਸਤਾਖਰ/i.test(label) ? 'sign'
+  : /photo(?!\s*id)|फोटो|फ़ोटो|புகைப்பட|ఫోటో|ಫೋಟೋ|ಭಾವಚಿತ್ರ|ഫോട്ടോ|ছবি|ফটো|ફોટો|ଫଟୋ|ਫੋਟੋ/i.test(label) ? 'photo'
+    : /office use|कार्यालय|அலுவலக பயன்|அலுவலக உபயோக|కార్యాలయ|ಕಚೇರಿ ಉಪಯೋಗ|ഓഫീസ് ഉപയോഗ/i.test(label) ? 'office'
+      : namesId(label) && !PHONE.test(label) ? 'id'
+        : /name|naam|नाम|नाव|பெயர்|పేరు|ಹೆಸರು|പേര്|নাম|(?<!સર)નામ|ନାମ|ਨਾਮ|(?<!ਸਿਰ)ਨਾਂ/i.test(label) || ONLY_A_PERSON.test(label) ? 'name' : 'text');
 const withRules = (field) => (['text', 'number'].includes(field.kind) && kindOf(field.label) !== 'text' ? { ...field, kind: kindOf(field.label) } : field);
+
+/** Sarvam is down, slow or out of credit, so a better photo or saying it again will not help. */
+const NO_PLACE = 'You said a number, but not what it is for. Say it again with its name, such as "phone number".';
+const isSarvamDown = (error) => Boolean(error.status) || error.name === 'TimeoutError' || error.message === 'fetch failed';
 
 /** Requests allowed in any one minute, shared by every visitor because Sarvam counts the whole account. */
 export class Budget {
@@ -83,7 +89,8 @@ export class Session {
   #drafts = new Map(); // email ID to { key, abort }
   #firstAt = new Map(); // paper ID to when it first changed
   #early = {};
-  #asking = { text: '', done: new Set() };
+  #asking = { text: '', field: undefined, done: new Set() }; // the question said aloud, until it is answered
+  #justSaid = ''; // the words settled last, for an ID or an email named just before a pause
   #timers = {};
   #forms = 0; // photos sent, so an old one finishing late is ignored
   #gone = new AbortController();
@@ -174,11 +181,17 @@ export class Session {
   }
 
   #dropOldCarry() {
-    if (!this.#partial && !this.#finals.length && Date.now() - this.#finalAt > this.times.carry) this.#carry = '';
+    const { text, field } = this.#asking;
+    if (text && field.kind === 'number' && this.#base.papers.form?.blanks[field.n]) return; // half of the number they were asked for, and they are still looking for the rest
+    if (!this.#carry || this.#partial || this.#finals.length || Date.now() - this.#finalAt <= this.times.carry) return;
+    this.#carry = '';
   }
 
   #raw() {
-    const raw = [...this.#finals, this.#partial].join(' ').trim();
+    let raw = [...this.#finals, this.#partial].join(' ').trim();
+    const { text, field } = this.#asking;
+    if (text) raw = withoutQuestion(raw, text, { open: Boolean(this.#partial), isChoice: field.kind === 'tick' });
+    if (isNoise(raw)) raw = '';
     return this.#carry && startsWithDigit(raw) ? `${this.#carry}. ${raw}` : raw;
   }
 
@@ -202,6 +215,11 @@ export class Session {
       if (this.#reading.settle || !settle) return; // it looks again when that one ends
       this.#reading.abort.abort();
       this.#reading = null;
+    }
+    if (settle && !this.#raw()) { // only a hum, or the app's own voice
+      this.#finals = [];
+      if (this.#ear && !this.#asking.text) this.#later('ask', this.times.ask, () => this.#ask()); // it stopped the clock
+      return this.#echo();
     }
     if (settle) return this.#read(true);
     const words = this.#numbers.mask(this.#raw(), true);
@@ -230,7 +248,9 @@ export class Session {
   async #read(settle) {
     const isRead = settle && this.#last.words === this.#numbers.mask(this.#raw()); // while they caught their breath
     const isReply = this.#page === 'reply' && this.#hasLetter; // everything said is the answer, so there is nothing to work out
-    if (!isRead && !isReply && !this.budget.take('read')) return this.#later('read', this.times.retry, () => this.#consider(true));
+    const asked = this.#halfNumber() ?? (this.#asking.text && this.#asking.field.kind === 'number' && this.#asking.field);
+    const isNumber = asked && /^[^\p{L}\p{M}\p{N}]*(?:NUM\d+|\d[\d\s,.-]*)[^\p{L}\p{M}\p{N}]*$/u.test(this.#numbers.mask(this.#raw(), !settle)); // the rest of a number, or the answer to a question about one, needs no model
+    if (!isRead && !isReply && !isNumber && !this.budget.take('read')) return this.#later('read', this.times.retry, () => this.#consider(true));
     clearTimeout(this.#timers.read);
     const raw = this.#raw();
     const words = this.#numbers.mask(raw, !settle);
@@ -244,7 +264,16 @@ export class Session {
     const isSigned = this.#signedOff !== undefined && this.#signedOff === openLetter(this.#base);
     let isChecked = !isSigned; // what comes after "Regards, Aryaman" is not shown before we know it is no talk in the room
     const isUnasked = (change) => change.blank === 'about' && this.#base.papers.form && !openLetter(this.#base) && !asksToWrite(words);
+    const { form, ...others } = this.#base.papers;
+    const open = openLetter(this.#base);
+    const isMailAsked = asksForMail(words) || (open ? saysNo(words) : asksForMail(this.#justSaid) && !Object.keys(others).some((id) => id.startsWith('mail')));
+    const isNew = ({ id, blank }) => !others[id] && !(open && ['about', 'subject'].includes(blank)); // more of the message often comes as a second email, see `goOn`
+    const isUninvited = (change) => form && ((change.id?.startsWith('mail') && !isMailAsked && (isNew(change) || (change.blank === 'to' && this.#asking.text)))
+      || (change.id?.startsWith('event') && !others[change.id] && this.#asking.text && !asksForMail(words) && !CALENDAR.test(words)));
+    let isLost = isRead && this.#last.isLost; // a number was said, and no blank fits it
+    let isMoved = false; // the model chose the wrong blank, so it must not see that answer again
     const wanted = (changes) => {
+      changes = changes.filter((change) => !isUninvited(change));
       if (!settle) changes = changes.filter((change) => !isUnasked(change)); // it may belong on the form, see #forForm
       const all = this.#signed(goOn(this.#base, changes.filter((change) => !isAwayMail(change)), words), words);
       return !isChecked && skipped(this.#base, all, words, true) ? [] : all;
@@ -254,7 +283,7 @@ export class Session {
     const isWhole = !this.#partial; // a finished sentence is heard well enough to be believed at once
     const show = (desk, now) => this.#show(isWhole ? desk : steady(desk, reading.shown, earlier, now));
     try {
-      const messages = !isReply && readingPrompt({ desk: this.#base, before: this.#before, words, last: this.#lastAnswer(words), asked: this.#asking.text, today: this.#day.today });
+      const messages = !isReply && !isNumber && readingPrompt({ desk: this.#base, before: this.#before, words, last: this.#lastAnswer(words), asked: this.#asking.text, today: this.#day.today });
       const changes = [];
       let about = ''; // "usko", when a sentence about them was read as an email to them
       const take = (change) => {
@@ -270,12 +299,20 @@ export class Session {
         if (change.blank === 'about' && !closing(words).said) return;
         if (change.value && isBorrowed(change.value, `${this.#before} ${words}`)) return;
         change = asHeard(change, { desk: this.#base, words });
+        if (change.id === 'form') {
+          if (isOnlyRelation(change.value) && form?.fields.some((f) => f.kind === 'name' && String(f.n) === change.blank)) return;
+          const given = change;
+          change = this.#fitting(change, words, changes);
+          isMoved ||= change !== given;
+          if (!change) return void (isLost = true);
+        }
         changes.push(change);
         // The lines still to come are taken from the last reading, so nothing blinks out while this one streams in.
         show(mark(reading.shown, on([...this.#last.changes, ...changes])), on(changes));
       };
       if (isReply && !isRead) take({ id: 'mail1', blank: 'about', value: words });
-      const answer = isRead || isReply ? this.#last.answer : await this.#lines(messages, reading.abort.signal, take);
+      if (isNumber && !isRead) take({ id: 'form', blank: String(asked.n), value: words.replace(/[\s,.।]+$/, '') });
+      const answer = isRead || isReply || isNumber ? this.#last.answer : await this.#lines(messages, reading.abort.signal, take);
       if (isStale()) return;
       const kept = isRead ? this.#last.changes : isReply ? [] : leftOut(this.#base, this.#last.changes, changes)
         .filter((change) => !['about', 'subject'].includes(change.blank) || isStillSaid(change.value, closing(words).said));
@@ -295,12 +332,15 @@ export class Session {
       if (isStale()) return;
       this.#reading = null;
       this.#failures = 0;
-      this.#last = { answer: isRead ? answer : [...kept.map((c) => `${c.id}.${c.blank}=${c.value}`), answer].join('\n'), changes, words };
+      this.#last = { answer: isRead ? answer : isMoved ? '' : [...kept.map((c) => `${c.id}.${c.blank}=${c.value}`), answer].join('\n'), changes, words, isLost };
       const next = mark(reading.shown, on(changes), settle);
       const elsewhere = [...changes.filter(isAwayMail), ...wanted(changes).filter(isAway)].map((change) => this.#notHere(change)).at(-1);
       if (settle) this.#speaker = changes.findLast((change) => change.blank === 'me')?.value ?? speaking(words) ?? this.#speaker;
       if (settle && closing(words).me) this.#signedOff = openLetter(next);
       if (settle) this.#settle(next, raw, words, reading.count);
+      if (settle && isLost && !Object.values(next.papers.form?.blanks ?? {}).some(({ value }) => /NUM\d/.test(value) && words.includes(value.match(/NUM\d+/)[0]))) {
+        this.send({ type: 'trouble', message: NO_PLACE });
+      }
       if (settle && elsewhere !== this.#elsewhere) {
         this.#elsewhere = elsewhere;
         this.send({ type: 'trouble', message: elsewhere ? `${elsewhere} have their own page. Open it from the front page.` : '' });
@@ -323,7 +363,7 @@ export class Session {
         this.#settle(kept, raw, words, reading.count);
         this.#show(kept);
         this.#work();
-        this.send({ type: 'trouble', message: 'The last part may be missing. Check it, or say it again.' });
+        this.send({ type: 'trouble', message: isSarvamDown(error) ? 'Sarvam is not answering, so the last part may be missing. Try again in a minute, or type on the page.' : 'The last part may be missing. Check it, or say it again.' });
       }
     }
     this.#consider();
@@ -334,6 +374,40 @@ export class Session {
     const speaker = speaking(words) ?? this.#speaker;
     const id = changes.find((change) => change.id?.startsWith('mail') && !this.#base.papers[change.id])?.id;
     return !id || !speaker || changes.some((change) => change.id === id && change.blank === 'me') ? changes : [...changes, { id, blank: 'me', value: speaker }];
+  }
+
+  /** The blank that holds the digits they stopped at. The real model gave the rest of an Aadhaar number to the phone blank. */
+  #halfNumber() {
+    const { fields = [], blanks } = this.#base.papers.form ?? {};
+    const half = digitsIn(this.#carry);
+    return half.length < 3 ? undefined : fields.find((f) => (f.kind === 'id' || PHONE.test(f.label)) && digitsIn(this.#numbers.restore(blanks[f.n]?.value ?? '')) === half);
+  }
+
+  /** A change to the form that its blank can take, or nothing. The real model once gave half a phone number to the Aadhaar blank,
+   *  and a phone number as a father's name. If a number was asked for, that is what it is. */
+  #fitting(change, words, changes) {
+    const { fields } = this.#base.papers.form ?? { fields: [] };
+    const field = fields.find((f) => String(f.n) === change.blank);
+    const value = this.#numbers.restore(change.value);
+    const said = this.#asking.text ? words : `${this.#justSaid} ${words}`; // "Aadhaar later" is not about the number asked for since
+    const isFree = ({ n }) => !this.#base.papers.form.blanks[n] && !changes.some((c) => c.id === 'form' && c.blank === String(n));
+    if (field?.kind === 'name' && !/\d/.test(value) && !this.#asking.text && isFree(field) && isUnspoken(field.label, said)) {
+      const own = fields.find((f) => f.kind === 'name' && !isParent(f.label)); // a bare name at the start is whose form it is. The real model once chose the father, 4 times in 4
+      if (own && own.n < field.n && isFree(own)) return { ...change, blank: String(own.n) };
+    }
+    const isNumber = /\d{3}/.test(value.replace(/[\s,.-]/g, ''));
+    if (!field || !isNumber) return change;
+    const isPan = /[a-z]{4}/i.test(value);
+    const had = digitsIn(this.#numbers.restore(this.#base.papers.form.blanks[field.n]?.value ?? ''));
+    const isMore = this.#carry && had && digitsIn(value).startsWith(had); // the next digits of a number they pause in
+    const isNamed = namesId(said) || PHONE.test(field.label) || (!PHONE.test(words) && namesBlank(field.label, said));
+    const fits = field.kind === 'id' ? isPan || isMore || isNamed : field.kind !== 'name';
+    if (fits) return change;
+    const named = fields.filter((f) => isFree(f) && (f.kind === 'id' ? namesBlank(f.label, said) : PHONE.test(f.label) && PHONE.test(said)));
+    if (named.length === 1) return { ...change, blank: String(named[0].n) };
+    const asked = this.#asking.text && this.#asking.field;
+    const blank = String(asked?.n);
+    return asked?.kind === 'number' && !changes.some((c) => c.id === 'form' && c.blank === blank) ? { ...change, blank } : undefined;
   }
 
   /** Asks about a message nobody asked to have written once more, with only the form on the desk. The real model finds the blank then. */
@@ -405,7 +479,8 @@ export class Session {
     this.#echo(words);
     this.#last = { answer: '', changes: [] };
     this.#readText = '';
-    this.#asking.text = '';
+    this.#justSaid = words;
+    if (digitsIn(this.#carry).length < 3 || !desk.papers.form?.blanks[this.#asking.field?.n]) this.#asking.text = ''; // or the rest of the number asked for is still to come
     for (const [id, at] of this.#firstAt) {
       if (id in this.#early || !at) continue;
       const seconds = Math.round((this.#finalAt - at) / 100) / 10;
@@ -560,9 +635,9 @@ export class Session {
       if (!shown.papers.mail1?.blanks.about) this.#firstAt.delete('mail1'); // that starts with their first words
       this.send({ type: 'letter', state: 'ready', facts });
       this.#work();
-    } catch {
+    } catch (error) {
       this.#hasLetter = false;
-      if (!this.#gone.signal.aborted) this.send({ type: 'letter', state: 'failed' });
+      if (!this.#gone.signal.aborted) this.send({ type: 'letter', state: 'failed', isDown: isSarvamDown(error) });
     }
   }
 
@@ -610,8 +685,8 @@ export class Session {
       const sure = await this.sarvam.decide('A paper form. Every place to fill has a red number.', doubts(fields), [marked], within(NAMING_MS)).catch(() => ({}));
       if (isStale() || !Object.values(sure).some((p) => p < DOUBT)) return;
       this.#touch('form', (paper) => { for (const f of paper.fields) if (sure[`b${f.n}`] < DOUBT) f.doubt = true; });
-    } catch {
-      if (!isStale()) this.send({ type: 'form', state: 'failed' });
+    } catch (error) {
+      if (!isStale()) this.send({ type: 'form', state: 'failed', isDown: isSarvamDown(error) });
     }
   }
 
@@ -619,12 +694,17 @@ export class Session {
   async #catchUp() {
     if (!this.#unplaced || !this.budget.take('read')) return;
     const run = this.#forms;
+    const words = this.#unplaced;
+    let isLost = false;
     try {
       const changes = [];
-      await this.#lines(readingPrompt({ desk: this.#base, before: '', words: this.#unplaced, last: '', today: this.#day.today }), this.#gone.signal, (change) => {
-        if (change.id === 'form') changes.push(change);
+      await this.#lines(readingPrompt({ desk: this.#base, before: '', words, last: '', today: this.#day.today }), this.#gone.signal, (change) => {
+        if (change.id !== 'form') return;
+        const fit = this.#fitting(change, words, changes);
+        if (fit) changes.push(fit); else isLost = true;
       });
       if (run !== this.#forms) return;
+      if (isLost) this.send({ type: 'trouble', message: NO_PLACE });
       const empty = changes.filter((change) => !this.#base.papers.form.blanks[change.blank]); // never over something newer
       this.#base = mark(this.#base, apply(this.#base, empty), true);
       this.#show(mark(this.#shown, apply(this.#base, this.#last.changes)));
@@ -635,10 +715,12 @@ export class Session {
   async #ask() {
     const form = this.#base.papers.form;
     if (!this.#ear || this.#partial || !form || form.locked || !Object.keys(form.blanks).length) return;
+    const isHanging = digitsIn(this.#carry).length >= 3 && this.#finalAt + this.times.carry - Date.now();
+    if (isHanging > 0) return this.#later('ask', isHanging, () => this.#ask()); // they may be reading out the rest of a number
     const field = form.fields.find((f) => f.ask && f.kind !== 'id' && !form.blanks[f.n] && !form.hand.includes(String(f.n)) && !this.#asking.done.has(f.n));
     if (!field) return;
     this.#asking.done.add(field.n);
-    this.#asking.text = field.ask;
+    Object.assign(this.#asking, { text: field.ask, field });
     this.send({ type: 'ask', n: field.n, text: field.ask });
     try {
       for await (const pcm of await this.sarvam.speak(field.ask, this.#day.language, AbortSignal.any([this.#gone.signal, AbortSignal.timeout(DRAFT_MS)]))) {

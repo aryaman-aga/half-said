@@ -1,19 +1,21 @@
 // Keeps long numbers away from language models. Pure functions, no network.
 
 const SPOKEN = Object.entries({
-  0: 'zero shunya sifar शून्य ज़ीरो जीरो सिफर',
-  1: 'one ek एक वन',
-  2: 'two do दो टू',
-  3: 'three teen तीन थ्री',
-  4: 'four chaar char चार फोर फ़ोर',
-  5: 'five paanch panch पाँच पांच फाइव फ़ाइव',
-  6: 'six chhe chhah cheh छह छः छे सिक्स',
-  7: 'seven saat सात सेवन',
-  8: 'eight aath आठ एट',
-  9: 'nine nau नौ नाइन',
+  0: 'zero shunya sifar शून्य ज़ीरो जीरो सिफर பூஜ்ஜியம் பூஜ்யம் சைபர் சுழியம் ஜீரோ సున్నా సున్న జీరో ಸೊನ್ನೆ ಜೀರೋ ಝೀರೋ പൂജ്യം സീറോ শূন্য জিরো શૂન્ય ઝીરો ଶୂନ ଶୂନ୍ୟ ଜିରୋ ਸਿਫ਼ਰ ਸਿਫਰ ਜ਼ੀਰੋ ਜ਼ੀਰੋ',
+  1: 'one ek एक वन ஒன்று ஒன்னு ஒண்ணு ஒன் వన్ ఒకటి ಒಂದು ಒನ್ ഒന്ന് ഒന്നു വൺ এক ওয়ান એક વન ଏକ ୱାନ ਇੱਕ ਇਕ ਵਨ',
+  2: 'two do दो टू दोन இரண்டு ரெண்டு டூ రెండు టూ ಎರಡು ಟೂ രണ്ട് രണ്ടു ടു দুই টু બે ટુ ଦୁଇ ଟୁ ਦੋ ਟੂ',
+  3: 'three teen तीन थ्री மூன்று மூணு மூனு த்ரீ మూడు త్రీ ಮೂರು ತ್ರೀ മൂന്ന് മൂന്നു ത്രീ তিন থ্রি ત્રણ થ્રી ତିନି ତିନ ଥ୍ରୀ ਤਿੰਨ ਥ੍ਰੀ',
+  4: 'four chaar char चार फोर फ़ोर நான்கு நாலு ஃபோர் నాలుగు ఫోర్ ನಾಲ್ಕು ಫೋರ್ നാല് നാലു ഫോർ চার ফোর ચાર ફોર ଚାରି ଚାର ଫୋର ਚਾਰ ਫੋਰ',
+  5: 'five paanch panch पाँच पांच फाइव फ़ाइव पाच ஐந்து அஞ்சு ஃபைவ் ఐదు అయిదు ఫైవ్ ಐದು ಫೈವ್ അഞ്ച് അഞ്ചു ഫൈവ് পাঁচ ফাইভ પાંચ ફાઇવ ପାଞ୍ଚ ଫାଇଭ ਪੰਜ ਫਾਈਵ',
+  6: 'six chhe chhah cheh छह छः छे सिक्स सहा ஆறு சிக்ஸ் ఆరు సిక్స్ ಆರು ಸಿಕ್ಸ್ ആറ് ആറു സിക്സ് ছয় সিক্স છ સિક્સ ଛଅ ସିକ୍ସ ਛੇ ਸਿਕਸ',
+  7: 'seven saat सात सेवन ஏழு செவன் ఏడు సెవెన్ ಏಳು ಸೆವೆನ್ ഏഴ് ഏഴു സെവൻ সাত সেভেন સાત સેવન ସାତ ସେଭେନ ਸੱਤ ਸੈਵਨ',
+  8: 'eight aath आठ एट எட்டு எயிட் எய்ட் ఎనిమిది ఎయిట్ ಎಂಟು ಎಯ್ಟ್ എട്ട് എട്ടു എയ്റ്റ് আট এইট આઠ એઇટ ଆଠ ଏଇଟ ਅੱਠ ਏਟ',
+  9: 'nine nau नौ नाइन नऊ ஒன்பது ஒம்பது நைன் తొమ్మిది నైన్ ಒಂಬತ್ತು ನೈನ್ ഒമ്പത് ഒൻപത് ഒമ്പതു നയൻ নয় নাইন નવ નાઇન ନଅ ନାଇନ ਨੌਂ ਨੌ ਨਾਈਨ',
 });
 const DIGIT = new Map(SPOKEN.flatMap(([d, words]) => words.split(' ').map((w) => [w.normalize('NFC'), d])));
-const REPEAT = new Map([['double', 2], ['डबल', 2], ['triple', 3], ['ट्रिपल', 3]]);
+const REPEAT = new Map([['double', 2], ['डबल', 2], ['triple', 3], ['ट्रिपल', 3],
+  ...['டிரிபிள்', 'ட்ரிபிள்', 'ట్రిపుల్', 'ತ್ರಿಬಲ್', 'ಟ್ರಿಪಲ್', 'ട്രിപ്പിൾ', 'ট্রিপল', 'ટ્રિપલ', 'ଟ୍ରିପଲ', 'ਟ੍ਰਿਪਲ'].map((word) => [word, 3]),
+  ...['டபுள்', 'డబుల్', 'ಡಬಲ್', 'ഡബിൾ', 'ডবল', 'ডাবল', 'ડબલ', 'ଡବଲ', 'ਡਬਲ'].map((word) => [word, 2])]);
 
 // shortcut: spoken pairs such as "forty two" are not read as digits. Add them if real transcripts show them.
 const WORD = [...DIGIT.keys(), ...REPEAT.keys()].join('|');
@@ -30,6 +32,8 @@ const PAN = /(?<![\p{L}\p{M}\p{Nd}])(?:[a-z]{5}\d{4}[a-z]?|(?:[a-z]\s?){3}p\s?[a
 const LONG_THING = new RegExp(`(${PAN.source})|${RUN.source}`, 'giu'); // in one pass, so the 1 of NUM1 is never looked at
 const LONG = 6;
 const WHOLE = [10, 12]; // a phone or an Aadhaar number, however it is grouped
+const EXTRA = [11, 13]; // the same with a digit too many, in two pieces: "98765", a breath, "432101". Cut in two, its end went to the Aadhaar blank
+const NEW_PHONE = /^(?:9|[678](?!\d{5}$))/; // how a mobile number starts. 600001 is a whole PIN code, and 45000 is money
 const HELD = 3; // digits already said before a number still being said is held back
 
 const latinDigits = (s) => s.replace(/\p{Nd}/gu, (c) => {
@@ -57,6 +61,8 @@ function split(run) {
   const isWhole = (text, parts) => WHOLE.includes(size(text)) && !parts.some((part) => size(part) >= WHOLE[0]);
   const groups = run.split(BREAK);
   if (isWhole(run, run.split(BETWEEN)) && !groups.some((group) => size(group) >= WHOLE[0])) return [run];
+  const halves = run.split(BETWEEN).filter(size);
+  if (halves.length === 2 && EXTRA.includes(size(run)) && (size(run) > 11 || NEW_PHONE.test(digitsIn(halves[0]))) && halves.every((half) => size(half) > 3 && size(half) < WHOLE[0])) return [run];
   const pieces = groups.flatMap((group) => {
     const tokens = group.split(BETWEEN);
     return !isWhole(group, tokens) && tokens.some((token) => size(token) >= LONG) ? tokens : [group];

@@ -2,12 +2,16 @@
 export const plain = (s) => s.normalize('NFC').toLowerCase().replace(/[\s.,!?।]+/g, ' ').trim();
 
 const LETTERS = Object.fromEntries('क:k ख:kh ग:g घ:gh ङ:n च:ch छ:chh ज:j झ:jh ञ:n ट:t ठ:th ड:d ढ:dh ण:n त:t थ:th द:d ध:dh न:n प:p फ:ph ब:b भ:bh म:m य:y र:r ल:l ळ:l व:v श:sh ष:sh स:s ह:h'.split(' ').map((pair) => pair.split(':')));
-const VOWELS = Object.fromEntries('अ:a आ:a इ:i ई:i उ:u ऊ:u ऋ:ri ए:e ऐ:ai ओ:o औ:au ऑ:o ऍ:a'.split(' ').map((pair) => pair.split(':')));
-const SIGNS = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ri', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ॅ': 'a', '्': '' };
+Object.assign(LETTERS, { 'ऩ': 'n', 'ऱ': 'r', 'ऴ': 'l' }); // Tamil and Malayalam
+const CHILLU = { 'ൺ': 'ण्', 'ൻ': 'न्', 'ർ': 'र्', 'ൽ': 'ल्', 'ൾ': 'ळ्', 'ৎ': 'त्', 'ੰ': 'ं', 'ੱ': '' };
+const VOWELS = Object.fromEntries('अ:a आ:a इ:i ई:i उ:u ऊ:u ऋ:ri ए:e ऐ:ai ओ:o औ:au ऑ:o ऍ:a ऎ:e ऒ:o'.split(' ').map((pair) => pair.split(':')));
+const SIGNS = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ri', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ॅ': 'a', 'ॆ': 'e', 'ॊ': 'o', '्': '' };
 
-/** Hindi letters in English ones, near enough to compare or to correct a name by: चौबे gives chaube. */
+/** Hindi letters in English ones, near enough to compare or to correct a name by: चौबे gives chaube. The other Indian scripts keep
+ *  the same letters in the same order, so they are read as if they were Hindi ones. */
 export function latin(text) {
-  const letters = [...text.normalize('NFD').replace(/ज्ञ/g, 'ग्य')];
+  const hindi = text.normalize('NFD').replace(/[\u0980-\u0d7f]/g, (c) => CHILLU[c] ?? String.fromCharCode(0x900 + (c.charCodeAt(0) & 0x7f)));
+  const letters = [...hindi.replace(/ज्ञ/g, 'ग्य')];
   let out = '';
   letters.forEach((letter, i) => {
     if (LETTERS[letter]) {

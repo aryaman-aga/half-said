@@ -25,6 +25,8 @@ export async function openSound() {
     onStart: null, // (tag) this line is now audible
     onEmpty: null, // nothing left to play
     get busy() { return queued > 0; },
+    /** How long after the last sample the room is still ringing, in ms. Bluetooth is the slowest. */
+    get tail() { return 200 + 1000 * Math.min(1, context.outputLatency || 0); },
 
     /** Queues 16-bit samples. Chunks with the same tag join without a gap. */
     play(tag, samples, rate = VOICE_RATE) {

@@ -60,7 +60,7 @@ export function letterNews(m) {
   if (m.type === 'fresh') show('none');
   if (m.type === 'refused' && m.what === 'letter') show('none', m.message);
   if (m.type !== 'letter' || state !== 'reading') return;
-  if (m.state === 'failed') show('none', 'That letter could not be read. Try a sharper photo, taken straight from above.');
+  if (m.state === 'failed') show('none', m.isDown ? 'Sarvam is not answering just now, so no letter can be read. Your photo is fine. Try again in a minute.' : 'That letter could not be read. Try a sharper photo, taken straight from above.');
   if (m.state === 'ready') { paintFacts(m.facts); show('ready'); }
 }
 

@@ -2,7 +2,7 @@
 import { desk, download, isLocked, isTyped, make, refresh, stageOf, stamp, tell, type, unstamp, valueOf } from './desk.js';
 import { findBlanks } from './blanks.js';
 import { onePagePdf } from './handover.js';
-import { drawAnswers, isPrivate, isTicked } from './ink.js';
+import { drawAnswers, isPrivate, isTicked, wrongLength } from './ink.js';
 import { hasAccount, keepCopy } from './me.js';
 import { greyOf, jpegOf, loadPhoto, numbered, straighten } from './page.js';
 import { think } from './umm.js';
@@ -15,6 +15,7 @@ let corners; // of the page inside it
 let page; // straightened, never drawn on
 let blanks = [];
 let state = 'none'; // none, reading, ready, failed
+let isDown = false; // it failed because Sarvam did not answer
 let checked = new Set(); // names and ticks a person confirmed, as "number:value"
 let pdf = null;
 let count = 1; // which form of this visit it is
@@ -117,8 +118,8 @@ function restart() {
 }
 
 export function formNews(m) {
-  if (m.type === 'form') state = m.state;
-  if (m.type === 'refused' && m.what === 'form') state = 'failed';
+  if (m.type === 'form') { state = m.state; isDown = m.isDown; }
+  if (m.type === 'refused' && m.what === 'form') { state = 'failed'; isDown = false; }
 }
 
 // --- what still needs a person ---
@@ -128,7 +129,7 @@ const nameOf = (field) => field.label || `Blank ${field.n}`;
 
 const isTick = (field) => field.kind === 'tick' || blanks.find((b) => b.n === field.n)?.type === 'tick';
 /** What a person must confirm when it was heard, not typed: how a name is spelt, and which square is ticked. */
-const needsCheck = (field, value) => (isTick(field) ? isTicked(value) : field.kind === 'name' && Boolean(value));
+const needsCheck = (field, value) => (isTick(field) ? isTicked(value) : Boolean(field.kind === 'name' ? value : wrongLength(field.label, value)));
 
 /** What is still open about a blank: check, doubt, unnamed, never, filled or empty. */
 function stateOf(field) {
@@ -204,10 +205,10 @@ function edit(n) {
   input('tick').checked = isSquare && isTicked(valueOf('form', n));
   $('#editor-note').textContent = {
     never: `${NEVER[field.kind]}.`,
-    check: isSquare ? 'Untick it if this is wrong.' : 'Check every letter against their documents.',
+    check: isSquare ? 'Untick it if this is wrong.' : wrongLength(field.label, opened) || 'Check every letter against their documents.',
     doubt: 'This blank may have been misread.',
   }[status] ?? (field.kind === 'id' ? 'What you type here stays in this browser.' : '');
-  $('#editor-done').textContent = status === 'check' && !isSquare ? 'Spelling is right' : ['check', 'doubt'].includes(status) ? 'This is right' : 'Done';
+  $('#editor-done').textContent = status === 'check' && field.kind === 'name' ? 'Spelling is right' : ['check', 'doubt'].includes(status) ? 'This is right' : 'Done';
   editor.hidden = false;
   const spot = $(`[data-n="${n}"]`);
   editor.style.left = `${Math.max(8, Math.min(spot.offsetLeft, $('#paper').clientWidth - editor.offsetWidth - 8))}px`;
@@ -265,7 +266,7 @@ function paintBlanks() {
     const status = state === 'reading' ? 'empty' : stateOf(field);
     spot.dataset.state = status;
     spot.disabled = isLocked('form');
-    const says = { check: isTick(field) ? 'check this tick' : 'check the spelling', doubt: 'may be misread', unnamed: 'not recognised', never: NEVER[field.kind], empty: field.required ? 'needed' : 'empty' }[status];
+    const says = { check: isTick(field) ? 'check this tick' : wrongLength(field.label, value) || 'check the spelling', doubt: 'may be misread', unnamed: 'not recognised', never: NEVER[field.kind], empty: field.required ? 'needed' : 'empty' }[status];
     spot.ariaLabel = [nameOf(field), value, says].filter(Boolean).join(', ');
     spot.title = [nameOf(field), says].filter(Boolean).join(': ');
     const isRoomy = blank.w > page.width * 0.12;
@@ -284,7 +285,7 @@ export function paintForm() {
     const empty = inState('empty').length;
     $('#form-note').textContent = isLocked('form') ? desk.stamped.form
       : state === 'reading' ? `Reading ${blanks.length} blanks… You can start talking.`
-        : state === 'failed' ? 'This form could not be read, so talking cannot fill it. Tap a blank to type, or use another form.'
+        : state === 'failed' ? `${isDown ? 'Sarvam is not answering just now' : 'This form could not be read'}, so talking cannot fill it. Tap a blank to type, or ${isDown ? 'try again in a minute' : 'use another form'}.`
           : isSkipping && needed.length ? `The form still asks for: ${needed.join(', ')}.`
             : names ? `${names} ${names === 1 ? 'answer' : 'answers'} to check, marked in red.`
               : needed.length && inState('filled').length ? `Still needed: ${needed.join(', ')}. Say it, or tap the blank to type.`

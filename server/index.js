@@ -248,5 +248,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       trustProxy: TRUST_PROXY === '1',
     },
   });
+  // One person's fault must not end everyone else's talk. Only where it happened is logged, never what was said.
+  process.on('unhandledRejection', (error) => console.error('A talk went wrong', error?.stack?.split('\n').filter((line) => line.startsWith('    at ')).slice(0, 4).join('\n')));
   app.listen(PORT, () => console.log(`Half-Said is ready: http://localhost:${PORT}${hasAccounts ? ', with accounts' : ''}`));
 }

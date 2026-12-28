@@ -99,3 +99,35 @@ test('one number said in groups is still one number', () => {
   }
   assert.ok(!/\d{3}/.test(mask('card 1234, 5678 9012 3456').replace(/NUM\d/g, '')));
 });
+
+test('digits said as words are hidden in every language the app listens to', () => {
+  for (const said of ['ஒன்பது எட்டு ஏழு ஆறு ஐந்து நான்கு மூன்று இரண்டு ஒன்று பூஜ்ஜியம்', 'తొమ్మిది ఎనిమిది ఏడు ఆరు ఐదు నాలుగు మూడు రెండు ఒకటి సున్నా', 'ಒಂಬತ್ತು ಎಂಟು ಏಳು ಆರು ಐದು ನಾಲ್ಕು ಮೂರು ಎರಡು ಒಂದು ಸೊನ್ನೆ',
+    'ഒമ്പത് എട്ട് ഏഴ് ആറ് അഞ്ച് നാല് മൂന്ന് രണ്ട് ഒന്ന് പൂജ്യം', 'নয় আট সাত ছয় পাঁচ চার তিন দুই এক শূন্য', 'નવ આઠ સાત છ પાંચ ચાર ત્રણ બે એક શૂન્ય', 'नऊ आठ सात सहा पाच चार तीन दोन एक शून्य',
+    'ନଅ ଆଠ ସାତ ଛଅ ପାଞ୍ଚ ଚାରି ତିନି ଦୁଇ ଏକ ଶୂନ', 'ਨੌਂ ਅੱਠ ਸੱਤ ਛੇ ਪੰਜ ਚਾਰ ਤਿੰਨ ਦੋ ਇੱਕ ਸਿਫ਼ਰ']) {
+    assert.equal(digitsIn(said), '9876543210', said);
+    assert.equal(mask(said), 'NUM1', said);
+    assert.equal(mask(said, true), '', 'held back while it is being said');
+  }
+});
+
+test('a phone number with one digit too many is still one number', () => {
+  for (const said of ['98765. 432101', '98765 432101', '987654 32101']) {
+    const n = new Numbers();
+    assert.equal(n.mask(said), 'NUM1', said);
+    assert.equal(n.restore('NUM1').length, 11);
+  }
+});
+
+test('a PIN code and the number after it stay two numbers', () => {
+  for (const said of ['600001. 45000.', 'fees 45000 600001']) {
+    const numbers = new Numbers();
+    numbers.mask(said);
+    assert.ok(digitsIn(numbers.restore('NUM1')).length <= 6, `${said} became ${numbers.restore('NUM1')}`);
+  }
+  const phone = new Numbers();
+  assert.equal(phone.mask('98765. 432101.'), 'NUM1.');
+});
+
+test('"triple" hides a number in every language', () => {
+  assert.equal(digitsIn('ஒன்பது எட்டு டிரிபிள் ஏழு ஆறு ஐந்து நான்கு மூன்று'), '9877765' + '43');
+});

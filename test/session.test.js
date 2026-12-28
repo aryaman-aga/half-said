@@ -1008,3 +1008,288 @@ test('a number is nobody to write to', async (t) => {
   const { papers } = await saysInTurn(t, [['attaees ka kaam dekhna hai.', 'mail1.to=28']]);
   assert.deepEqual(papers(), {});
 });
+
+const PHONES = { plain: FORM.plain, marked: FORM.marked, blanks: [1, 2, 3, 4].map((n) => ({ n, type: 'box' })) };
+const phones = () => "1 | Name of student | name | Latin | yes | What is the name?\n2 | Father's name | name | Latin | no | தந்தையின் பெயர் என்ன?\n3 | Emergency phone | number | Latin | no | அவசர தொலைபேசி எண் என்ன?\n4 | Aadhaar number | id | Latin | no | -";
+/** A voice talk with a form on the desk, up to the first question the app asks aloud. */
+async function asked(t, { typed = [], read }) {
+  const all = await setup(t, { names: phones });
+  const { fake, session, sent, papers, until } = all;
+  await session.stop();
+  session.talk({ today: '2026-12-24', language: 'ta-IN' });
+  await until(() => fake.listeners.length === 1);
+  await wait(20);
+  await session.form(PHONES);
+  for (const blank of typed) session.hand('form', blank);
+  fake.read = () => 'form.1=Arun Kumar';
+  fake.final('Arun Kumar.');
+  await until(() => sent.some((m) => m.type === 'ask'));
+  fake.read = read;
+  const rest = async () => { await wait(260); return Object.fromEntries(Object.entries(papers().form.blanks).map(([n, { value }]) => [n, value])); };
+  return { ...all, rest };
+}
+
+test('a phone number said in two pieces, with a digit too many, never lands in the Aadhaar blank', async (t) => {
+  const { fake, rest, reads } = await asked(t, { typed: ['2'], read: (prompt) => { // as the real model did
+    const numbers = newWords(prompt).match(/NUM\d+|\d{3,}/g) ?? [];
+    return /QUESTION JUST ASKED/.test(prompt) ? numbers.map((n, i) => `form.${i ? 4 : 3}=${n}`).join('\n') : numbers.map((n) => `form.4=${n}`).join('\n') || 'none';
+  } });
+  fake.final('98765.');
+  await wait(110);
+  fake.final('432101.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar', 3: '98765432101' });
+  assert.ok(!reads().some((r) => /432101/.test(r.prompt)));
+});
+
+test('a number the model puts in the Aadhaar blank answers the question that was asked', async (t) => {
+  const { fake, rest } = await asked(t, { typed: ['2'], read: () => 'form.4=NUM1' });
+  fake.final('number 98765432101.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar', 3: '98765432101' });
+});
+
+test('a bare number answers a question about a number without asking the model, which once answered in no shape at all', async (t) => {
+  const { fake, rest, reads } = await asked(t, { typed: ['2'], read: () => '98765' });
+  const before = reads().length;
+  fake.final('98765.');
+  await wait(110);
+  fake.final('43210.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar', 3: '9876543210' });
+  assert.equal(reads().length, before);
+});
+
+test('an Aadhaar number is still taken when they say that is what it is', async (t) => {
+  const { fake, rest } = await asked(t, { typed: ['2'], read: () => 'form.4=NUM1' });
+  fake.final('ஆதார் எண் 1234 5678 9012.');
+  assert.equal((await rest())[4], '123456789012');
+});
+
+test('a number is nobody\'s name, and the person is told it went nowhere', async (t) => {
+  const { fake, rest, sent } = await asked(t, { read: () => 'form.2=NUM1' });
+  fake.final('98765432101.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar' });
+  assert.match(sent.findLast((m) => m.type === 'trouble').message, /number/);
+});
+
+test('the app\'s own question is not written down as the answer, and the real answer still is', async (t) => {
+  const { fake, rest, reads } = await asked(t, { read: (prompt) => `form.2=${newWords(prompt)}` });
+  const before = reads().length;
+  fake.final('தந்தையின் பெயர் என்ன?');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar' });
+  assert.equal(reads().length, before, 'nothing is asked about it');
+  fake.final('Ajith');
+  assert.equal((await rest())[2], 'Ajith');
+  assert.match(reads().at(-1).prompt, /QUESTION JUST ASKED/);
+});
+
+test('a hum is no answer', async (t) => {
+  const { fake, rest } = await asked(t, { read: () => 'form.2=Arun Kumar' });
+  fake.final('ம்ம்.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar' });
+});
+
+test('a name said for the form starts no email, not even while it is half said', async (t) => {
+  const { fake, rest, sent } = await asked(t, { read: (prompt) => (/Ajith/.test(newWords(prompt)) ? 'form.2=Ajith\nmail1.attach=form' : 'mail1.to=Aj\nmail1.attach=form') });
+  fake.partial('Aj');
+  await wait(60);
+  fake.final('Ajith.');
+  assert.equal((await rest())[2], 'Ajith');
+  assert.ok(!sent.some((m) => m.type === 'desk' && m.papers.mail1), 'no card ever showed');
+});
+
+test('answering a question about a name does not change who an email is for', async (t) => {
+  const { fake, rest, value, until } = await asked(t, { read: () => 'mail1.to=Ravi sir\nmail1.attach=form' });
+  fake.final('Ravi sir ko email kar do.');
+  await until(() => value('mail1', 'to') === 'Ravi sir');
+  await wait(200);
+  fake.read = () => 'mail1.to=Ajith';
+  fake.final('Ajith.');
+  await rest();
+  assert.equal(value('mail1', 'to'), 'Ravi sir');
+});
+
+test('a calendar entry can be cancelled when it is the only thing there', async (t) => {
+  const { fake, session, papers, until, sent } = await setup(t);
+  fake.read = () => 'event1.what=picnic\nevent1.when=friday';
+  session.say('Friday ko picnic calendar mein daal do.');
+  await until(() => sent.some((m) => m.type === 'words' && m.said));
+  fake.read = () => 'drop event1';
+  session.say('picnic rehne do');
+  await until(() => papers().event1?.dropped);
+  await until(() => sent.filter((m) => m.type === 'words' && m.said).length === 2);
+  assert.ok(!sent.some((m) => m.type === 'trouble' && m.message));
+});
+
+test('when Sarvam is down or out of credit, the photo is not blamed', async (t) => {
+  for (const status of [402, 503]) {
+    const { session, sent } = await setup(t, { fail: { letter: status, names: status, parse: status } }, {}, 'reply');
+    await session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2026-12-28' });
+    await session.form(FORM);
+    assert.deepEqual(sent.filter((m) => m.state === 'failed').map((m) => [m.type, m.isDown]), [['letter', true], ['form', true]]);
+  }
+  const { session, sent } = await setup(t, { letter: () => '???' }, {}, 'reply');
+  await session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2026-12-28' });
+  assert.equal(sent.findLast((m) => m.type === 'letter').isDown, false);
+});
+
+test('the model is not shown that it dropped something, or "nahi, picnic rehne do" makes it take that back', async (t) => {
+  const { fake, session, papers, until, sent, reads } = await setup(t);
+  fake.read = () => 'event1.what=picnic\nevent1.when=friday';
+  session.say('Friday ko picnic calendar mein daal do.');
+  await until(() => sent.some((m) => m.type === 'words' && m.said));
+  fake.read = () => 'drop event1';
+  session.typing('nahi, picnic rehne');
+  await until(() => papers().event1?.dropped);
+  session.say('nahi, picnic rehne do yaar');
+  await until(() => sent.filter((m) => m.type === 'words' && m.said).length === 2);
+  assert.ok(!reads().at(-1).prompt.includes('drop event1'));
+});
+
+test('a name with nobody\'s relation said is the student, not the father', async (t) => {
+  const { fake, session, value, until, sent } = await setup(t, { names: phones });
+  await session.form(PHONES);
+  fake.read = () => 'form.2=Arun Kumar';
+  session.say('अरुण कुमार, क्लास छह।');
+  await until(() => value('form', '1') === 'Arun Kumar');
+  assert.equal(value('form', '2'), undefined);
+  await until(() => sent.some((m) => m.type === 'words' && m.said));
+  fake.read = () => 'form.2=Ajit Kumar';
+  session.say('पापा का नाम अजित कुमार।');
+  await until(() => value('form', '2') === 'Ajit Kumar');
+  assert.equal(value('form', '1'), 'Arun Kumar');
+});
+
+const onlyNumber = (n) => (prompt) => [...newWords(prompt).matchAll(/NUM\d+|\d{3,}/g)].map(([found]) => `form.${n}=${found}`).at(-1) ?? 'none';
+test('an Aadhaar number said with pauses stays one, also while a phone number is asked for', async (t) => {
+  const { fake, rest } = await asked(t, { typed: ['2'], read: onlyNumber(4) });
+  for (const piece of ['Aadhaar number 1234.', '5678.', '9012.']) { fake.final(piece); await wait(110); }
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar', 4: '123456789012' });
+});
+
+test('"Aadhaar number baad mein" does not let the phone number asked for next into the Aadhaar blank', async (t) => {
+  const { fake, rest, sent, until } = await asked(t, { read: () => 'none' });
+  fake.final('Aadhaar number baad mein dunga.');
+  await until(() => sent.filter((m) => m.type === 'ask').length === 2);
+  fake.read = onlyNumber(4);
+  fake.final('mera number 98765432101 hai.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar', 3: '98765432101' });
+});
+
+test('a phone number said while the form is still being read does not land in the Aadhaar blank', async (t) => {
+  const { fake, session, value, sent, until } = await setup(t, { names: phones });
+  fake.read = onlyNumber(4);
+  session.say('mera number 98765432101 hai.');
+  await until(() => sent.some((m) => m.type === 'words' && m.said));
+  await session.form(PHONES);
+  await until(() => sent.some((m) => m.type === 'trouble' && /number/.test(m.message)));
+  assert.equal(value('form', '4'), undefined);
+});
+
+test('with a form on the desk, more of an email\'s message is kept even when the model calls it a second email', async (t) => {
+  const { fake, session, value, papers, until } = await setup(t, { names: phones });
+  await session.form(PHONES);
+  fake.read = () => 'mail1.to=Ravi sir\nmail1.about=main kal nahi aaunga';
+  session.say('Ravi sir ko email karo ki main kal nahi aaunga.');
+  await until(() => value('mail1', 'about') && papers().mail1.blanks.about.stage === 'ink');
+  fake.read = () => 'mail2.about=train cancel ho gayi hai';
+  session.say('train cancel ho gayi hai.');
+  await until(() => /train cancel/.test(value('mail1', 'about')));
+});
+
+test('a calendar entry can be asked for while a question waits, and "no, Priya" still moves an email', async (t) => {
+  const { fake, rest, value, until } = await asked(t, { read: () => 'event1.what=picnic\nevent1.when=friday' });
+  fake.final('வெள்ளிக்கிழமை picnic calendar-ல போடுங்க.');
+  await until(() => value('event1', 'what') === 'picnic');
+  await rest();
+  fake.read = () => 'mail1.to=Ravi sir\nmail1.attach=form';
+  fake.final('Ravi sir ko email kar do.');
+  await until(() => value('mail1', 'to') === 'Ravi sir');
+  await rest();
+  fake.read = () => 'mail1.to=Priya';
+  fake.final('இல்லை, பிரியா.');
+  await until(() => value('mail1', 'to') === 'Priya');
+});
+
+test('a number goes into the blank they named, whatever it is called', async (t) => {
+  const labels = ['સરનામું', 'ವಿಳಾಸ (ಪಿನ್ ಕೋಡ್ ಸಹಿತ)', 'Aadhaar linked mobile number', 'Samagra ID', 'Driving licence'];
+  const { fake, session, value, papers, until, sent } = await setup(t, { names: () => labels.map((l, i) => `${i + 1} | ${l} | ${i > 2 ? 'id' : 'text'} | Latin | no | -`).join('\n') });
+  await session.form({ ...FORM, blanks: labels.map((_, i) => ({ n: i + 1, type: 'box' })) });
+  assert.deepEqual(papers().form.fields.map((f) => f.kind), ['text', 'text', 'text', 'id', 'id']);
+  for (const [n, said] of [[1, '12 Gandhi Road 380001.'], [2, '5 MG Road 560001.'], [3, 'mobile number 98765 43210 hai.'], [4, 'Samagra ID 123456789.'], [5, 'ड्राइविंग लाइसेंस नंबर 4420110012345.']]) {
+    const heard = sent.filter((m) => m.type === 'words' && m.said).length;
+    fake.read = (prompt) => `form.${n}=${newWords(prompt).match(/NUM\d+(?=\D*$)/)?.[0] ?? ''}`; // the number is held back until it ends
+    session.say(said);
+    await until(() => value('form', String(n)), said);
+    await until(() => sent.filter((m) => m.type === 'words' && m.said).length > heard);
+  }
+});
+
+test('a number that fits nowhere is told, also when it was read before the pause', async (t) => {
+  const { fake, rest, sent } = await asked(t, { read: () => 'form.2=NUM1' });
+  fake.partial('mera number 98765432101 hai');
+  await wait(60);
+  fake.final('mera number 98765432101 hai');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar' });
+  assert.match(sent.findLast((m) => m.type === 'trouble')?.message ?? '', /number/);
+});
+
+test('a hum before the question does not cancel it', async (t) => {
+  const { fake, session, sent, until } = await setup(t, { names: phones });
+  await session.stop();
+  session.talk({ today: '2026-12-24', language: 'ta-IN' });
+  await until(() => fake.listeners.length === 1);
+  await wait(20);
+  await session.form(PHONES);
+  fake.read = () => 'form.1=Arun Kumar';
+  fake.final('Arun Kumar.');
+  await wait(80);
+  fake.final('hmm.');
+  await until(() => sent.some((m) => m.type === 'ask'), 'the question');
+});
+
+test('the end of a phone number joins its start, however long they looked for it', async (t) => {
+  const { fake, session, rest } = await asked(t, { typed: ['2'], read: () => 'none' });
+  session.times.carry = 50;
+  fake.final('98765.');
+  await wait(200);
+  fake.final('432101.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar', 3: '98765432101' });
+});
+
+test('the next digits of a number go where its first ones went, whatever the model says', async (t) => {
+  const { fake, session, papers, until, sent, reads } = await setup(t, { names: phones });
+  await session.form(PHONES);
+  fake.read = () => 'form.4=1234';
+  session.say('Aadhaar number 1234.');
+  const settled = (n) => until(() => sent.filter((m) => m.type === 'words' && m.said).length === n);
+  await settled(1);
+  fake.read = () => 'form.2=NUM1\nform.3=NUM1';
+  const before = reads().length;
+  session.say('5678.'); await settled(2);
+  session.say('9012.'); await settled(3);
+  assert.deepEqual(Object.entries(papers().form.blanks).map(([n, { value }]) => [n, value]), [['4', '123456789012']]);
+  assert.equal(reads().length, before, 'no model is asked');
+});
+
+test('"Papa ka naam", half said, is nobody\'s name', async (t) => {
+  const { fake, rest, sent } = await asked(t, { read: (prompt) => (/Rakesh/.test(newWords(prompt)) ? 'form.2=Rakesh' : 'form.2=Papa ka naam') });
+  fake.partial('Papa ka naam');
+  await wait(60);
+  fake.final('Papa ka naam.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar' });
+  fake.final('Rakesh.');
+  assert.equal((await rest())[2], 'Rakesh');
+  assert.ok(!sent.some((m) => m.type === 'desk' && m.papers.form?.blanks[2]?.value.startsWith('Papa')));
+});
+
+test('"आधार नंबर", a pause, then the digits: they go there, even if the model calls them a name', async (t) => {
+  const { fake, session, value, until, sent } = await setup(t, { names: phones });
+  await session.form(PHONES);
+  fake.read = () => 'none';
+  session.say('आधार नंबर।');
+  await until(() => sent.some((m) => m.type === 'words' && m.said));
+  fake.read = () => 'form.2=1234';
+  session.say('1234.');
+  await until(() => value('form', '4') === '1234');
+  assert.equal(value('form', '2'), undefined);
+  assert.ok(!sent.some((m) => m.type === 'trouble' && m.message));
+});

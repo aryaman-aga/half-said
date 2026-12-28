@@ -130,10 +130,11 @@ function dayInWords(today) {
   return `${today.split('-').reverse().join('/')}, a ${day.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })}`;
 }
 
-/** The last answer keeps wording steady, and a tick has none. Shown its own "yes", the model hears "nahi, non veg" and takes it back. */
+/** The last answer keeps wording steady, and a tick or a drop has none. Shown its own "yes" or "drop event1", the model hears
+ *  "nahi, non veg" or "nahi, picnic rehne do" and takes it back. */
 function withoutTicks(answer, form) {
   const ticks = form?.fields.filter((f) => f.kind === 'tick').map((f) => String(f.n)) ?? [];
-  return answer.split('\n').filter((line) => { const change = parseLine(line); return change?.id !== 'form' || !ticks.includes(change.blank); }).join('\n');
+  return answer.split('\n').filter((line) => { const change = parseLine(line); return !change?.drop && (change?.id !== 'form' || !ticks.includes(change.blank)); }).join('\n');
 }
 
 export function readingPrompt({ desk, before, words, last: answer, today, asked }) {
