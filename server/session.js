@@ -1,8 +1,8 @@
 // One visitor: hears words, decides when to read them, and keeps the desk. Start here.
-import { apply, dayOf, emptyDesk, goOn, isStillSaid, leftOut, mark, openLetter, parseLine, setForm, steady } from './desk.js';
-import { asHeard, closing, latin } from './names.js';
+import { apply, dayOf, emptyDesk, goOn, isStillSaid, leftOut, mark, openLetter, skipped, parseLine, setForm, steady } from './desk.js';
+import { asHeard, closing, latin, speaking } from './names.js';
 import { digitsIn, lastRun, Numbers, startsWithDigit } from './numbers.js';
-import { doubts, draftPrompt, isBorrowed, isForm, mayAttach, maySign, namesLanguage, namingPrompt, parseNames, readingPrompt, wasSaid, withForm } from './prompts.js';
+import { doubts, draftPrompt, isBorrowed, isForm, mayAttach, maySign, namesLanguage, namingPrompt, parseNames, readingPrompt, roomTalk, wasSaid, withForm } from './prompts.js';
 
 const TIMES = {
   gap: 1200, // between two readings
@@ -28,6 +28,8 @@ const FULL_NUMBER = 10; // digits. Nothing longer is likely to follow
 const YEAR = /^(?:19|20)\d\d$/;
 const BUSY_TRIES = 5; // when Sarvam says there are too many requests
 const DRAFT_TRIES = 12; // about half a minute, by when an older request no longer counts
+const ASIDE = 0.75; // sentences of the email reached 0.72, most room talk starts at 0.77. Better a stray sentence than a lost one
+const ASIDE_MS = 1500;
 const CORRECTION = /(?:^|\s)(?:nahi|nahin|nhi|no|wait|sorry|actually|matlab|balki|instead|ruko|नहीं|नही|मतलब|सॉरी|बल्कि|रुको)[,.]?\s+\S/iu;
 const JOINING = /^(?:(?:aur|and|ki|that|और|कि|की)[\s,.।]*)+$/i; // the start of something still to come
 const WORDS = /\S+/g;
@@ -226,7 +228,7 @@ export class Session {
     const isStale = () => this.#reading !== reading || this.#gone.signal.aborted;
     const isAway = (change) => this.#notHere(change) !== undefined;
     const isAwayMail = (change) => isAway(change) && !change.id?.startsWith('event'); // a date on the email page may still be part of the message
-    const wanted = (changes) => this.#signed(goOn(this.#base, changes.filter((change) => !isAwayMail(change)), words));
+    const wanted = (changes) => this.#signed(goOn(this.#base, changes.filter((change) => !isAwayMail(change)), words), words);
     const on = (changes) => apply(this.#base, withForm(wanted(changes).filter((change) => !isAway(change)), { desk: this.#base, words }));
     const earlier = on(this.#last.changes);
     const isWhole = !this.#partial; // a finished sentence is heard well enough to be believed at once
@@ -239,6 +241,7 @@ export class Session {
         if (change.blank === 'about' && isForm(change.value)) Object.assign(change, { blank: 'attach', value: 'form' });
         if (change.blank === 'attach' && !mayAttach({ desk: this.#base, before: this.#before, words })) return;
         if (change.blank === 'address' && !wasSaid(change.value, words)) return;
+        if (change.blank === 'to' && !/\p{L}/u.test(change.value)) return; // "attaees ka kaam" is no email to 28
         if (change.blank === 'me' && !maySign(words)) return;
         if (change.blank === 'language' && !namesLanguage(words)) return;
         if (change.blank === 'about' && !closing(words).said) return;
@@ -252,12 +255,15 @@ export class Session {
       const kept = isRead ? this.#last.changes : leftOut(this.#base, this.#last.changes, changes)
         .filter((change) => change.blank !== 'about' || isStillSaid(change.value, closing(words).said));
       changes.unshift(...kept);
+      const letter = settle && !changes.some(isAwayMail) && skipped(this.#base, wanted(changes), words);
+      if (letter && await this.#isMessage(letter, words)) changes.push({ id: letter, blank: 'about', value: closing(words).said });
+      if (isStale()) return;
       this.#reading = null;
       this.#failures = 0;
       this.#last = { answer: isRead ? answer : [...kept.map((c) => `${c.id}.${c.blank}=${c.value}`), answer].join('\n'), changes, words };
       const next = mark(reading.shown, on(changes), settle);
       const elsewhere = [...changes.filter(isAwayMail), ...wanted(changes).filter(isAway)].map((change) => this.#notHere(change)).at(-1);
-      if (settle) this.#speaker = changes.findLast((change) => change.blank === 'me')?.value ?? this.#speaker;
+      if (settle) this.#speaker = changes.findLast((change) => change.blank === 'me')?.value ?? speaking(words) ?? this.#speaker;
       if (settle) this.#settle(next, raw, words, reading.count);
       if (settle && elsewhere !== this.#elsewhere) {
         this.#elsewhere = elsewhere;
@@ -286,10 +292,19 @@ export class Session {
     this.#consider();
   }
 
-  /** "Main Rahul bol raha hoon", a pause, then the email: it is still from Rahul. */
-  #signed(changes) {
+  /** "Main Rahul bol raha hoon", then the email, with or without a pause between: it is from Rahul. */
+  #signed(changes, words) {
+    const speaker = speaking(words) ?? this.#speaker;
     const id = changes.find((change) => change.id?.startsWith('mail') && !this.#base.papers[change.id])?.id;
-    return !id || !this.#speaker || changes.some((change) => change.id === id && change.blank === 'me') ? changes : [...changes, { id, blank: 'me', value: this.#speaker }];
+    return !id || !speaker || changes.some((change) => change.id === id && change.blank === 'me') ? changes : [...changes, { id, blank: 'me', value: speaker }];
+  }
+
+  /** The real model answers "none" to one real sentence in six, and to talk in the room. When nobody can tell, the words are kept. */
+  async #isMessage(letter, words) {
+    const { to, about } = this.#base.papers[letter].blanks;
+    const [state, question] = roomTalk({ to: to?.value, about: about.value }, words);
+    const { aside } = await this.sarvam.decide(state, question, [], AbortSignal.any([this.#gone.signal, AbortSignal.timeout(ASIDE_MS)])).catch(() => ({}));
+    return !(aside > ASIDE);
   }
 
   /** The last answer, to keep its wording. Not once Saaras has put other words in place of those it answered: "machhli" stayed in a letter that way. */
@@ -383,12 +398,14 @@ export class Session {
         if (!this.budget.take('draft')) throw Object.assign(new Error('budget'), { status: 429 });
         let text = '';
         const letter = () => this.#numbers.restore(facts.language ? text : text.replace(/[\u0900-\u0963]+/g, latin)); // a "बेटा" left in an English one
+        const isUntranslated = () => !facts.language && text.match(/[\u0900-\u0963\u0980-\u0d7f]+/g)?.length > 2; // any Indian script. Now and then the model just copies
         const signal = AbortSignal.any([draft.abort.signal, this.#gone.signal, AbortSignal.timeout(DRAFT_MS)]);
         for await (const piece of this.sarvam.write(draftPrompt(facts), { maxTokens: 2000 }, signal)) {
           text += piece;
-          if (this.#drafts.get(id) === draft) this.send({ type: 'draft', id, text: letter() });
+          if (this.#drafts.get(id) === draft && !isUntranslated()) this.send({ type: 'draft', id, text: letter() });
         }
         if (this.#drafts.get(id) !== draft) return;
+        if (isUntranslated() && !tries) continue;
         draft.done = true;
         return this.send({ type: 'draft', id, text: letter(), done: true });
       } catch (error) {

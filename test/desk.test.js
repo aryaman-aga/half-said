@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, goOn, describe, emptyDesk, leftOut, mark, parseLine, setForm, dayOf } from '../server/desk.js';
+import { apply, goOn, describe, emptyDesk, leftOut, mark, parseLine, setForm, skipped, dayOf } from '../server/desk.js';
 
 const read = (base, ...lines) => apply(base, lines.map(parseLine).filter(Boolean));
 const value = (desk, id, blank) => desk.papers[id]?.blanks[blank]?.value;
@@ -282,4 +282,29 @@ test('a long message is not cut off, and the model sees only its end', () => {
   const shown = describe(desk).match(/about=(.*)/)[1];
   assert.ok(shown.startsWith('…') && shown.endsWith('gift bhej diya hai') && shown.length < 310);
   assert.equal(value(apply(desk, goOn(desk, [parseLine(`mail1.about=${shown}`)], 'theek hai')), 'mail1', 'about'), long);
+});
+
+test('words the reading made nothing of are noticed while an email is being said', () => {
+  const base = read(emptyDesk(), 'mail1.to=Ravi sir', 'mail1.about=kal nahi aaunga');
+  const by = (words, ...lines) => skipped(base, goOn(base, lines.map(parseLine), words), words);
+  assert.equal(by('baaki sab theek hai'), 'mail1');
+  assert.equal(by('baaki sab theek hai', 'mail1.about=kal nahi aaunga'), 'mail1'); // only the old message again
+  assert.equal(by('baaki sab theek hai', 'mail1.to=Ravi sir'), 'mail1');
+  assert.equal(by('baaki sab theek hai. Your Aryan.'), 'mail1');
+  assert.equal(by('Your Aryan.'), undefined);
+  assert.equal(by('nahi, Priya ko', 'mail1.to=Priya'), undefined);
+  assert.equal(by('mera naam Rahul hai', 'mail1.me=Rahul'), undefined);
+  assert.equal(by('plumber aayega', 'mail1.about=plumber aayega'), undefined); // it went in
+  assert.equal(skipped(emptyDesk(), [], 'theek hai'), undefined);
+  const withAForm = { papers: { ...base.papers, form: { kind: 'form', fields: [], blanks: {}, hand: [] } } };
+  assert.equal(skipped(withAForm, [], 'blood group B positive'), undefined);
+});
+
+test('a word in the middle of a message never becomes someone to write to', () => {
+  const base = read(emptyDesk(), 'mail1.about=Trial Balance ka kaam hota hai');
+  const to = (words, name) => { const desk = apply(base, goOn(base, [parseLine(`mail2.to=${name}`)], words)); return [Object.keys(desk.papers).length, value(desk, 'mail1', 'to')]; };
+  assert.deepEqual(to('अब सौदाडी के renovation का काम कब ख़त्म होगा', 'Soodadi'), [1, undefined]);
+  for (const words of ['Ravi sir', 'यह वाला Ravi sir को दे दो', 'tell Ravi sir about all of this today', 'yeh sab Ravi sir ko email kar do']) assert.equal(to(words, 'Ravi sir')[1], 'Ravi sir', words);
+  for (const words of ['இல்ல, இதை Priya Madam-க்கு இன்னைக்கே அனுப்புங்க', 'না, এটা আজকেই Priya Madam কে পাঠিয়ে দাও', 'हे सगळं आजच Priya Madam ला पाठवा', 'हे सगळं आजच प्रिया मॅडमला द्या', 'हे सगळं आजच Priyaला द्या']) assert.equal(to(words, 'Priya Madam')[1], 'Priya Madam', words);
+  assert.deepEqual(to('सौदाडी का काम आज पहला खाना मिला', 'Soodadi'), [1, undefined]); // Hindi words that only end like Marathi ones
 });

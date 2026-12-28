@@ -161,8 +161,8 @@ Use only what WHAT TO SAY gives you. If it is only a topic, such as "the school 
 The email is to {name}, from the speaker. "I", "my", "main", "mera" and "mere" stay "I" and "my". Only "unka", "unke", "his", "her" or "their" about {name} becomes "your". About anyone else they named, such as "meri mummy", it stays "her" or "his". Write every word in LANGUAGE, also a word like "beta". No other text before or after.`;
 
 const toWrite = (language, facts) => ({ role: 'user', content: `LANGUAGE:\n${language}\n\nWHAT TO SAY:\n${facts}` });
-const LETTERS = [ // without these the real model runs the letter into one line and leaves Hindi words in an English one
-  ['English', 'main meeting mein der se aaungi', 'Subject: Late for the meeting\n\nHello {name},\n\nI will be late for the meeting.\n\nRegards,\n{me}'],
+const LETTERS = [ // without these the real model runs the letter into one line. The first is in the letters the microphone gives: typed in English ones, letters stayed in Hindi
+  ['English', 'मैं meeting में देर से आऊँगी।', 'Subject: Late for the meeting\n\nHello {name},\n\nI will be late for the meeting.\n\nRegards,\n{me}'],
   ['Hindi', 'the gate will be closed on Sunday', 'Subject: गेट बंद रहेगा\n\nनमस्ते {name},\n\nरविवार को गेट बंद रहेगा।\n\nधन्यवाद,\n{me}'],
   ['English', 'the society meeting', 'Subject: Society meeting\n\nHello {name},\n\nI am writing about the society meeting.\n\nRegards,\n{me}'],
 ].flatMap(([language, facts, letter]) => [toWrite(language, facts), { role: 'assistant', content: letter }]);
@@ -215,6 +215,12 @@ export function parseNames(text, drawn) {
   }
   return drawn.map(({ n }) => ({ n, ...(named.get(n) ?? { label: '', kind: 'unknown', letters: 'Latin', required: false }) }));
 }
+
+/** For Clef: was a sentence the reading made nothing of said to someone in the room? 105B answers "none" to both kinds. */
+export const roomTalk = ({ to, about }, heard) => [
+  `Someone is dictating an email out loud.\nEMAIL so far:\nTo: ${to ?? '(not said yet)'}\n${about}\n\nHEARD:\n${heard}`,
+  { aside: { type: 'noul', instructions: 'Were the words after HEARD said to someone in the room, or to the app, and not meant for the email?' } },
+];
 
 /** Questions for Clef: is each name really right for its number? */
 export const doubts = (fields) => Object.fromEntries(fields.filter((f) => f.label).map((f) => [`b${f.n}`, {

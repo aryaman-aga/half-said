@@ -16,14 +16,15 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Independent review (24 Dec) | 15 problems found, all fixed. Server fixes have tests, browser fixes were checked by hand or by reading |
 | Tested with a real Sarvam key | **yes, by typing (25 Dec).** In the app: sample form read in 3.2 s, then form, email and calendar filled from one sentence, the email 3.1 s before it ended. `npm run check` passes. 105B readings take 0.1 to 0.2 s. 47 everyday sentences, some tried twice: 62 of 67 tries right. **26 Dec:** single tick sentences 24 of 24, corrections after a pause 10 of 12 (food all right, the misses were gender and bus) |
 | Lists and notes | **hidden (25 Dec)**: they failed 4 runs out of 4 on real 105B. The code and its tests are still there |
-| Nine more languages (28 Dec) | Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu. On real models, spoken by Bulbul: form and email to the right person 7 of 9 (both misses were misheard names), letters 17 of 18. Mid-sentence corrections, typed: 18 of 18. **No real speaker has tried them**, and calendar dates, ticks and pauses were not tried in them |
-| Real microphone | **twice, by the user.** The second time (28 Dec, screen recording, a 45 s email) gave three emails and lost most of the message. Fixed and replayed with the same words and timing on the real models: one email with everything in it, 3 of 3. **A person has not yet talked to the version with this fix** |
-| Everyday sentences as the microphone writes them (28 Dec) | 40 of 43 right on real 105B, 19 of 32 before the fixes. The usual misses are spellings of names |
-| Tested with a real form or a real phone | **no** |
+| Nine more languages (28 Dec) | Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu. On real models, spoken by Bulbul: form and email to the right person 7 of 9 (both misses were misheard names), letters 17 of 18. Mid-sentence corrections, typed: 18 of 18. With a second sentence after a pause, typed once each: Tamil right, but "my" became "your" in Telugu and Marathi, and Bengali added a sentence. **No real speaker has tried them**, and calendar dates, ticks and pauses were not tried in them |
+| Real microphone | **three times, by the user.** The second time (28 Dec, screen recording, a 45 s email) gave three emails and lost most of the message. Fixed and replayed with the same words and timing on the real models: one email with everything in it, 3 of 3. The third time (28 Dec, 13:38, iPhone) most words were misheard or were talk in the room, and the first letter came out in Hindi. Fixed and replayed 3 of 3, as far as code can: **nobody knows yet whether the iPhone microphone or the noise was to blame** |
+| Everyday sentences as the microphone writes them (28 Dec) | 41 of 43 right on real 105B, 19 of 32 before the fixes |
+| Tested with a real form | **no** |
+| Tested on a real phone | once, `/email` on an iPhone (28 Dec), by the user |
 | Git repo | public, [aryaman-aga/half-said](https://github.com/aryaman-aga/half-said), first commit 25 Dec |
 | Deployed | **yes (26 Dec): https://half-said.onrender.com**, on Render. Sample form, a corrected class and an email that switched from Ravi to Priya all worked there, by typing. The front page, **https://halfsaid.onrender.com**, opened the really sleeping app by itself after 14.5 s (tried once) |
 
-**Next:** talk to the long-email fix with a microphone, then try ten real form photos.
+**Next:** talk to it on the phone in a quiet room, to tell noise from a microphone fault, then try ten real form photos.
 
 **Not built:** moving a blank by dragging, a recording to watch while queueing, PDF files as input, printing only the answers.
 
@@ -79,6 +80,8 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Nothing on screen may come and go.** A further card needs two readings that agree (`steady`), details the model leaves out are kept (`leftOut`), and an old letter stays until the new one is finished (`takeDraft`).
 - **Your name and an email address can be said.** A heard address must appear whole in the words (`wasSaid`), and its card says "Check the address".
 - **Code keeps the message, not the model (28 Dec).** After a pause, `goOn` adds the person's own words to what the email already says. The model used to write the whole message out again each time, and whatever it left out was lost. The letter prompt sorts out corrections, so nothing is ever taken out of the message.
+- **A sentence the reading made nothing of is checked with Clef** (`skipped` in `desk.js`, `#isMessage`). 105B answers "none" to about one real sentence in six, and to talk in the room. Clef scores how likely it was said to someone in the room, and over 0.75 it is left out. On 22 sentences it had never seen: 12 of 12 of the email kept, 9 of 10 of the room left out. No answer means the words are kept.
+- **Only words like "Priya ko", "tell Priya", "nahi, Priya" or a bare name choose who an email is for** once its message has begun (`isAddressed`), and never a number. It knows Hindi, English and Marathi. In the other Indian scripts the model decides.
 - **An email goes on until someone else or "another email" is named** (`goOn`). "Client ko bhi bata dijiyega" is a request to the reader, not an email to the client (`asksReader`).
 - **A new calendar entry needs a title or the word "calendar"** (`goOn`), so "kal 8 tareekh hai" makes none. **While an email is being said it needs the word itself**, because a meeting in a message kept becoming a date card.
 - **"Main Rahul bol raha hoon" and "Your Jaju Aryan" name the writer,** by code (`speaking`, `asHeard`, `closing`), in the same breath as the email or before it.
@@ -116,6 +119,8 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Real 105B is bad at looking things up, good at copying.** It put "Friday" on the wrong date 5 times in 6, and mixed up box numbers. So it only names the day and `dayOf` works out the date, and it copies "Father's name [form.3]" with the name first. A bare weekday is the next one, never today. "Agle Friday" is the Friday of next week.
 - **The microphone gives Hindi letters, in short pieces.** Typed English letters hide most faults, so try prompts in Devanagari and with pauses inside the sentence.
 - **Document AI's print of a form in both languages made Gemma ask for Hindi answers**, 6 times out of 6. The naming prompt now says Hindi only if everything there is in Hindi. Without the print it never happened, so test with it.
+- **The first example letter must be in Hindi letters with a full stop, as the microphone writes.** Typed in English letters, one sentence came back in Hindi 7 times in 12. Now 0 or 1. A letter that still stays in Hindi is written once more, before the whole of it is shown (`isUntranslated`).
+- **With garbled words 105B invents recipients:** "attaees ka kaam" gave an email to 28, "saudadi ke renovation" one to Soodadi. Replays differ each time, so do three.
 - **105B swaps rare names for famous ones:** चौबे became "Chauhan", गायकवाड़ "Gavaskar". `asHeard` compares how they sound and writes the name out from the Hindi letters. Such a spelling is rough ("Gayakavad").
 - **YOUR LAST ANSWER keeps misheard words alive.** Saaras first heard "machhli" for "mujhe", and the fish stayed in the letter. So it is left out once the words it answered have changed (`#lastAnswer`).
 - **A long talk uses most of Sarvam's 60 requests a minute,** so the letter at its end can be refused. It waits and tries again for about half a minute. Never run two real-model checks side by side: refusals look like lost words.

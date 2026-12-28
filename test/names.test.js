@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { asHeard, closing, latin, soundsSame } from '../server/names.js';
+import { asHeard, closing, latin, soundsSame, speaking } from '../server/names.js';
 
 const heard = (value, words, desk = { papers: {} }) => { const c = asHeard({ id: 'mail1', blank: 'to', value }, { desk, words }); return `${c.blank}=${c.value}`; };
 
@@ -28,4 +28,12 @@ test('a closing names the writer, and an ordinary sentence is not one', () => {
   assert.deepEqual(closing('Your Jaju Aryan.'), { said: '', me: 'Jaju Aryan' });
   assert.deepEqual(closing('Happy Birthday बेटा। Yours sincerely, Rahul'), { said: 'Happy Birthday बेटा।', me: 'Rahul' });
   for (const words of ['Your form is ready.', 'आपका form मिल गया', 'Send it from Monday', 'I have your Aadhaar']) assert.deepEqual(closing(words), { said: words, me: undefined });
+});
+
+test('who is speaking is heard in the same breath as the email', () => {
+  assert.equal(speaking('main Rahul bol raha hoon, Ravi sir ko email kar do'), 'Rahul');
+  assert.equal(speaking('हेलो, मैं राहुल शर्मा बोल रही हूँ। रवि सर को email कर दो'), 'Rahul Sharma');
+  assert.equal(speaking('This is Rahul, email Ravi sir that I am late'), 'Rahul');
+  assert.equal(speaking('Hi, I am Rahul. Email Ravi sir'), 'Rahul');
+  for (const words of ['main sach bol raha hoon', 'मैं झूठ नहीं बोल रहा हूँ', 'main Ravi ko bol raha hoon ki aa jao', 'main Hindi mein bol raha hoon', 'Ravi sir ko email karo ki main Rahul bol raha hoon', 'I am late.', 'This is urgent, email Ravi', 'main kal nahi aaunga']) assert.equal(speaking(words), undefined, words);
 });

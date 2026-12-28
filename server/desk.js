@@ -152,6 +152,12 @@ const MAIL_WORD = /mail|मेल/i;
 const ANOTHER = /(?:another|second|separate|new|ek aur|d[ou]+sr[aei]|alag|एक और|दूसर[ाीे]|अलग|नय[ाी])\s+(?:(?:se|से)\s+)?(?:e-?mail|mail|ई-?मेल|मेल)/i;
 /** "Client ko bhi bata dijiyega" asks the reader to tell the client. It is no email to the client. */
 const asksReader = (words) => !MAIL_WORD.test(words) && /(?:^|\s)(?:बता|कह|बोल|दे|bata|keh|bol|de)\s*(?:दीजि|देना|dij|dena)|\b(?:please|also|kindly) (?:tell|ask|inform|let)\b/i.test(words);
+/** While a message is being said, only words like "Priya ko", "tell Priya", "nahi, Priya" or a bare name choose who it is for.
+ *  From "saudadi ke renovation ka kaam" the real model once began an email to Soodadi. */
+const isAddressed = (words, name) => MAIL_WORD.test(words) || plain(words).split(' ').length <= 4
+  || /[\u0980-\u0d7f]/.test(words) // Bengali to Malayalam: we know no such words there, so the model decides
+  || plain(words).split(' ').some((word) => /.(?:ला|ना)$/.test(word) && name.split(' ').some((part) => soundsSame(word.slice(0, -2), part))) // Marathi: "प्रियाला"
+  || /(?:^|\s)(?:को|ला|ko|नहीं|नही|nahi|nahin|no|not|sorry)(?=[\s,.!?।]|$)|\b(?:to|for|tell|ask|inform|dear) (?:mr|mrs|ms|dr|[A-Z])|लिख|भेज|likh|bhej|\bsend|\bwrite/.test(words);
 const isPart = (a, b) => `${plain(a)} `.startsWith(`${plain(b)} `);
 const add = (message, more) => (isPart(more, message) ? more : `${message.replace(/[\s,]+$/, '')}${/[.!?।]$/.test(message) ? '' : '.'} ${more}`);
 
@@ -164,7 +170,7 @@ export const openLetter = (base) => openMails(base).findLast(([, { blanks }]) =>
  *  words as the message. So code decides, and adds their own words to what the message already says. The letter sorts out corrections. */
 export function goOn(base, changes, words) {
   const { said, me } = closing(words);
-  if (openLetter(base) && asksReader(words)) changes = changes.filter((change) => change.blank !== 'to');
+  if (openLetter(base)) changes = changes.filter((change) => change.blank !== 'to' || (!asksReader(words) && isAddressed(words, change.value)));
   const open = openMails(base);
   const isFor = ({ blanks, hand }, name) => !name || (blanks.to ? isPart(blanks.to.value, name) || isPart(name, blanks.to.value) : !hand.includes('to'));
   const nameOn = (id) => changes.find((c) => c.id === id && c.blank === 'to')?.value;
@@ -192,6 +198,13 @@ export function goOn(base, changes, words) {
     const more = asked.findLast((c) => c.id === change.id && c.blank === 'about' && !isOld(c.value, before))?.value; // it may write the old message out as well
     return { ...change, value: said && more ? add(before, isOnlyMessage ? said : more) : before };
   });
+}
+
+/** The email a sentence was said into when the reading made nothing of it. With a form on the desk it may have been for that. */
+export function skipped(base, changes, words) {
+  const letter = openLetter(base);
+  const isKnown = ({ id, blank, value }) => id === letter && ((blank === 'me' && closing(words).me) || plain(base.papers[id].blanks[blank]?.value ?? '') === plain(value ?? ''));
+  return !base.papers.form && closing(words).said && changes.every(isKnown) ? letter : undefined;
 }
 
 /** The last reading's changes that this one left out of a paper it goes on with. The real model often repeats only what is new. */
