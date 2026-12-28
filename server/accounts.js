@@ -23,6 +23,8 @@ const SCHEMA = [
     person integer not null references people on delete cascade, month text not null,
     tokens integer not null default 0, forms integer not null default 0, emails integer not null default 0, seconds real not null default 0,
     primary key (person, month))`,
+  // added later, so a table that is already there gets them too
+  'alter table people add column if not exists asks_formal boolean not null default false, add column if not exists writes_formal boolean not null default false',
 ];
 const MONTH = "to_char(now() at time zone 'Asia/Kolkata', 'YYYY-MM')";
 
@@ -49,7 +51,7 @@ export function createAccounts({ db, google, origin, mostStored = MOST_STORED })
   async function personOf(req) {
     const token = cookieOf(req, 'hs');
     if (!token) return null;
-    const [person] = await query('select p.id, p.name, p.email, p.sign_off as "signOff" from sessions s join people p on p.id = s.person where s.token = $1 and s.ends > now()', [hash(token)]);
+    const [person] = await query('select p.id, p.name, p.email, p.sign_off as "signOff", p.asks_formal as "asksFormal", p.writes_formal as "writesFormal" from sessions s join people p on p.id = s.person where s.token = $1 and s.ends > now()', [hash(token)]);
     return person ?? null;
   }
 
@@ -126,7 +128,10 @@ export function createAccounts({ db, google, origin, mostStored = MOST_STORED })
     if (req.method !== 'GET' && !(URL.canParse(req.headers.origin ?? '') && new URL(req.headers.origin).host === req.headers.host)) throw new Refusal(403);
     const what = `${req.method} ${path}`;
     const person = await personOf(req);
-    if (what === 'GET api/me') return json({ on: true, person: person && { name: person.name, email: person.email, signOff: person.signOff } });
+    if (what === 'GET api/me') {
+      const { name, email, signOff, asksFormal, writesFormal } = person ?? {};
+      return json({ on: true, person: person && { name, email, signOff, asksFormal, writesFormal } });
+    }
     if (what === 'POST logout') {
       await query('delete from sessions where token = $1', [hash(cookieOf(req, 'hs') ?? '')]);
       return done({ 'set-cookie': cookie('hs', '', 0) });
@@ -135,9 +140,9 @@ export function createAccounts({ db, google, origin, mostStored = MOST_STORED })
     if (what === 'GET api/account') return json(await account(person));
     if (what === 'POST api/papers') { await savePaper(person, await read(req)); return done(); }
     if (what === 'PUT api/me') {
-      const { name, signOff } = await read(req);
+      const { name, signOff, asksFormal, writesFormal } = await read(req);
       if (!isText(name, 80) || !isText(signOff, 500)) throw new Refusal(400);
-      await query('update people set name = $2, sign_off = $3 where id = $1', [person.id, name.trim(), signOff.trim()]);
+      await query('update people set name = $2, sign_off = $3, asks_formal = coalesce($4, asks_formal), writes_formal = coalesce($5, writes_formal) where id = $1', [person.id, name.trim(), signOff.trim(), ...[asksFormal, writesFormal].map((is) => (typeof is === 'boolean' ? is : null))]);
       return done();
     }
     if (what === 'DELETE api/me') { await query('delete from people where id = $1', [person.id]); return done({ 'set-cookie': cookie('hs', '', 0) }); }

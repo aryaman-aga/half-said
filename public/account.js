@@ -1,5 +1,5 @@
 // The account page: signing in and out, past papers, the sign-off, and what was used this month.
-import { make } from './desk.js';
+import { make, saveDetails } from './desk.js';
 import { gmailLink } from './handover.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -60,23 +60,27 @@ function showInside(person, { papers, usage }) {
   $('#most').hidden = papers.length < 30;
   const used = { Forms: usage.forms, Emails: usage.emails, 'Minutes talked': Math.ceil(usage.seconds / 60), 'Sarvam tokens': usage.tokens, 'To pay': '₹0' };
   $('#usage').replaceChildren(...Object.entries(used).flatMap(([what, n]) => [make('dt', { textContent: what }), make('dd', { textContent: typeof n === 'number' ? number.format(n) : n })]));
-  const { name, signOff } = $('#ending').elements;
+  const { name, signOff, asks, writes } = $('#ending').elements;
   name.value = person.name;
   signOff.value = person.signOff;
+  asks.value = person.asksFormal ? 'formal' : 'home';
+  writes.value = person.writesFormal ? 'formal' : 'warm';
+  $('.board').classList.toggle('new', !papers.length);
   for (const id of ['#inside', '#logout', '#end']) $(id).hidden = false;
 }
 
 $('#ending').oninput = () => { $('#saved').textContent = ''; };
 $('#ending').onsubmit = async (e) => {
   e.preventDefault();
-  const { name, signOff } = e.target.elements;
-  if (await ask('/api/me', 'PUT', { name: name.value, signOff: signOff.value })) {
-    $('#saved').textContent = 'Saved. Your next email ends this way.';
+  const { name, signOff, asks, writes } = e.target.elements;
+  if (await ask('/api/me', 'PUT', { name: name.value, signOff: signOff.value, asksFormal: asks.value === 'formal', writesFormal: writes.value === 'formal' })) {
+    $('#saved').textContent = 'Saved, for your next form and email.';
     $('#owner').textContent = name.value.trim() || $('#email').textContent;
   }
 };
-$('#logout').onclick = async () => { if (await ask('/logout', 'POST')) location.reload(); };
-sure($('#erase'), 'Delete everything for good?', async () => { if (await ask('/api/me', 'DELETE')) location.reload(); });
+// Someone who leaves may leave the computer to others, so what this browser remembers goes too.
+$('#logout').onclick = async () => { if (await ask('/logout', 'POST')) { saveDetails({}); location.reload(); } };
+sure($('#erase'), 'Delete everything for good?', async () => { if (await ask('/api/me', 'DELETE')) { saveDetails({}); location.reload(); } });
 
 const isProblem = location.search === '?problem';
 if (isProblem) history.replaceState(null, '', location.pathname);

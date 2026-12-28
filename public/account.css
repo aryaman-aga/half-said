@@ -69,10 +69,15 @@ details > :not(summary) { margin-bottom: 1rem; }
 
 /* the last lines of a letter, written on directly */
 .ending { gap: .25rem; background: var(--letter); }
-.ending label { margin-top: .75rem; font-size: var(--small); }
-.ending textarea, .ending input { width: 100%; padding: .4rem .6rem .25rem; border: 1px solid var(--letter-line); border-radius: 0; background: #ffffff80; }
+.ending label:not(.pick) { margin-top: .75rem; font-size: var(--small); }
+.ending textarea, .ending > input { width: 100%; padding: .4rem .6rem .25rem; border: 1px solid var(--letter-line); border-radius: 0; background: #ffffff80; }
 .ending textarea { field-sizing: content; min-height: 5.4rem; resize: none; color: var(--ink); font-size: var(--large); line-height: 1.5; }
 .ending .row { align-items: center; margin-top: 1rem; }
+.ending fieldset { margin: .75rem 0 0; padding: 0; border: 0; }
+.ending legend { padding: 0; font-size: var(--small); }
+.pick { display: flex; align-items: baseline; gap: .75rem; padding: .5rem 0; cursor: pointer; }
+.pick input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--ink); translate: 0 .15rem; }
+.pick .hand { display: block; color: var(--ink); font-size: var(--large); }
 
 /* the bill, which comes to nothing */
 .bill { background: var(--slip); }
@@ -100,6 +105,7 @@ td:last-child { font-size: var(--title); }
 @media (max-width: 900px) {
   .cover, .board, .rates { grid-template: none / minmax(0, 1fr); }
   .papers { grid-row: auto; min-height: 0; }
+  .new .ending { order: -1; } /* someone new chooses this first */
   .peek .mail p + p { display: none; }
 }
 @media (max-width: 600px) {

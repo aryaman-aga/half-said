@@ -42,7 +42,7 @@
   <section id="form" aria-labelledby="form-title">
     <div class="sheet start" data-step="empty">
       <div class="sample" aria-hidden="true"><img src="sample-form.svg" alt="" width="1400" height="1980"></div>
-      <h2 id="form-title">Fill a form</h2>
+      <h2 id="form-title" tabindex="-1">Fill a form</h2>
       <p>Use a photo of a blank form, one page long.</p>
       <div class="row">
         <label class="button"><input type="file" accept="image/*" id="photo">Choose a photo</label>
@@ -50,6 +50,7 @@
       </div>
       <p class="problem" id="photo-problem" role="alert"></p>
       <p class="small">The blank form goes to Sarvam, which may keep it for 45 days. <span id="form-stays">The filled form stays in this browser.</span></p>
+      <div class="row" id="remembered" hidden><p class="small">Details from your last form are remembered in this browser.</p><button type="button" class="quiet" id="forget">Forget them</button></div>
     </div>
 
     <div class="sheet" data-step="corners" hidden>
@@ -80,7 +81,17 @@
       </div>
       <div class="foot">
         <div class="thinking" id="form-thinking"></div>
-        <p id="form-note" role="status"></p>
+        <p id="details-news" class="unseen" role="status"></p>
+        <div id="details" role="group" aria-labelledby="details-ask" tabindex="-1" hidden>
+          <h3 id="details-ask"></h3>
+          <dl id="details-list"></dl>
+          <div class="row">
+            <button type="button" id="details-yes"></button>
+            <button type="button" class="quiet" id="details-no">No thanks</button>
+          </div>
+          <p class="small">Kept in this browser only.<span id="details-shared"> On a shared computer, say no.</span></p>
+        </div>
+        <p id="form-note" role="status" tabindex="-1"></p>
         <div class="row">
           <button type="button" id="form-ok">Make the PDF</button>
           <button type="button" class="quiet" id="form-again" hidden>Download again</button>

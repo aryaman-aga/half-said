@@ -100,7 +100,7 @@ export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUN
     // shortcut: a visitor can fake this header. The daily limit still caps the spend.
     const visitor = (limits.trustProxy && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
     const send = (message) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
-    const person = accounts?.personOf(req).catch(complain);
+    let person; // read again at every "New email", since they may have changed how it should sound
     let used = { tokens: 0, forms: 0, seconds: 0 };
     let counting;
     async function writeDown() {
@@ -115,7 +115,12 @@ export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUN
       if (accounts) counting ??= setTimeout(writeDown, countMs);
     }
     const counted = sarvam.countedBy((tokens) => tally('tokens', tokens));
-    const start = () => new Session({ sarvam: counted, send, budget, sendAudio: (pcm) => ws.send(pcm), onStop: () => { leave(me); if (isBack) queueUp(); } });
+    const start = () => {
+      person = accounts?.personOf(req).catch(complain);
+      const next = new Session({ sarvam: counted, send, budget, sendAudio: (pcm) => ws.send(pcm), onStop: () => { leave(me); if (isBack) queueUp(); } });
+      person?.then((who) => { if (who) next.tone = { asksFormal: who.asksFormal, writesFormal: who.writesFormal }; });
+      return next;
+    };
     let session = start();
     const most = AUDIO_HEAD_START_MS * AUDIO_BYTES_PER_MS;
     let allowance = most;

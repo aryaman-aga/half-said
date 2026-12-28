@@ -43,7 +43,7 @@ async function setup(t, { db, mostStored } = {}) {
   }
   const save = (cookie, more = {}) => ask('/api/papers', { cookie, method: 'POST', body: { key: 'k1', kind: 'email', title: 'Fees', to: 'Ravi', address: 'ravi@example.com', subject: 'Fees', body: 'Hello', how: 'Opened in Gmail', ...more } });
   const account = async (cookie) => (await ask('/api/account', { cookie })).json();
-  return { host, db: own, asked, ask, signIn, save, account, cookieOf };
+  return { host, fake, db: own, asked, ask, signIn, save, account, cookieOf };
 }
 
 test('signing in with Google, and logging out', async (t) => {
@@ -57,7 +57,7 @@ test('signing in with Google, and logging out', async (t) => {
   assert.equal(asked[0].client_secret, 'our-secret');
   assert.equal(done.headers.get('location'), '/account');
   assert.match(cookieOf(done, 'hs'), /HttpOnly; Secure; SameSite=Lax/);
-  assert.deepEqual((await (await ask('/api/me', { cookie })).json()).person, { name: 'Meera Sharma', email: 'meera@example.com', signOff: 'Regards,\nMeera Sharma' });
+  assert.deepEqual((await (await ask('/api/me', { cookie })).json()).person, { name: 'Meera Sharma', email: 'meera@example.com', signOff: 'Regards,\nMeera Sharma', asksFormal: false, writesFormal: false });
   const { rows } = await db.query('select token from sessions');
   assert.ok(!cookie.includes(rows[0].token), 'the database never holds a login that works');
   assert.equal((await ask('/logout', { cookie, method: 'POST' })).status, 204);
@@ -137,6 +137,51 @@ test('the name and the sign-off can be changed, and everything can be deleted', 
   assert.equal((await ask('/api/me', { cookie, method: 'PUT', body: { name: 'M', signOff: 'x'.repeat(501) } })).status, 400);
   assert.equal((await ask('/api/me', { cookie, method: 'DELETE' })).status, 204);
   for (const table of ['people', 'sessions', 'papers', 'usage']) assert.equal((await db.query(`select * from ${table}`)).rows.length, 0, table);
+});
+
+test('how it asks and how it writes are kept, and their next form and email follow them', async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  // the table as it was before these two could be chosen, with someone in it
+  await db.query('create table people (id integer generated always as identity primary key, google_id text not null unique, name text not null, email text not null, sign_off text not null, since timestamptz not null default now())');
+  await db.query("insert into people (google_id, name, email, sign_off) values ('g1', 'Meera', 'meera@example.com', 'Meera')");
+  const { host, ask, signIn, fake } = await setup(t, { db });
+  const { cookie } = await signIn();
+  const me = async () => (await (await ask('/api/me', { cookie })).json()).person;
+  assert.deepEqual([(await me()).asksFormal, (await me()).writesFormal], [false, false]);
+  assert.equal((await ask('/api/me', { cookie, method: 'PUT', body: { name: 'Meera', signOff: 'Meera', asksFormal: true, writesFormal: true } })).status, 204);
+  assert.deepEqual([(await me()).asksFormal, (await me()).writesFormal], [true, true]);
+  await ask('/api/me', { cookie, method: 'PUT', body: { name: 'Meera S', signOff: 'Meera' } });
+  assert.deepEqual([(await me()).name, (await me()).asksFormal, (await me()).writesFormal], ['Meera S', true, true], 'a page opened before these existed changes neither');
+
+  const ws = new WebSocket(`ws://${host}/desk`, { origin: `http://${host}`, headers: { cookie } });
+  t.after(() => ws.terminate()); // or a failed check here would leave the run waiting for ever
+  await once(ws, 'open');
+  const heard = [];
+  ws.on('message', (data, isBinary) => { if (!isBinary) heard.push(JSON.parse(data)); });
+  const until = async (is) => { for (let i = 0; i < 400 && !heard.some(is); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(heard.some(is)); };
+  const photo = 'data:image/jpeg;base64,/9j/AAAA';
+  ws.send(JSON.stringify({ type: 'form', plain: photo, marked: photo, blanks: [{ n: 1, type: 'box' }], language: 'ta-IN' }));
+  await until((m) => m.type === 'form' && m.state === 'ready');
+  ws.send(JSON.stringify({ type: 'talk', today: '2026-12-28', language: 'hi-IN', typed: true, page: 'form' }));
+  await until((m) => m.type === 'talking');
+  ws.send(JSON.stringify({ type: 'say', text: 'email Ravi about fees' }));
+  await until((m) => m.type === 'draft' && m.done);
+  const sent = () => JSON.stringify(fake.requests);
+  assert.match(sent(), /short, polite spoken question/);
+  assert.match(sent(), /TONE:/);
+
+  await ask('/api/me', { cookie, method: 'PUT', body: { name: 'Meera', signOff: 'Meera', asksFormal: true, writesFormal: false } });
+  ws.send(JSON.stringify({ type: 'fresh' }));
+  await until((m) => m.type === 'fresh');
+  heard.length = fake.requests.length = 0;
+  ws.send(JSON.stringify({ type: 'talk', today: '2026-12-28', language: 'hi-IN', typed: true, page: 'form' }));
+  await until((m) => m.type === 'talking');
+  ws.send(JSON.stringify({ type: 'say', text: 'email Ravi about fees' }));
+  await until((m) => m.type === 'draft' && m.done);
+  ws.close();
+  assert.match(sent(), /WHAT TO SAY:/);
+  assert.doesNotMatch(sent(), /TONE:/, 'a choice made in another tab counts from the next "New email"');
 });
 
 test('no one can fill the database', async (t) => {

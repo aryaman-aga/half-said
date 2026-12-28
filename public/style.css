@@ -52,6 +52,14 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
 /* What is left to do on the form stays in sight however far down the page is scrolled. */
 .page .foot { position: sticky; bottom: var(--talk); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: .75rem 1.25rem; background: var(--paper); border-top: 1px solid var(--paper-line); }
 .page .foot p { flex: 1 1 9rem; }
+#form-note:focus, #details:focus { outline: none; } /* moved to by script, like the headings */
+#details { flex: 1 0 100%; display: grid; gap: .5rem; padding: .9rem 1.1rem; background: var(--slip); border-bottom: 2px solid var(--slip-line); }
+/* The question makes this bar tall. What the keyboard moves to must not hide behind it, and on a short or zoomed screen it does not stick. */
+:root:has(#details:not([hidden])) { scroll-padding-bottom: calc(var(--talk) + 22rem); }
+@media (max-height: 40rem) { .page .foot:has(#details:not([hidden])) { position: static; } }
+#remembered { align-items: center; }
+#details dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .1rem 1rem; margin: 0; }
+#details dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .tools { padding: 0 1.25rem 1.25rem; }
 .blank { scroll-margin: 4rem; position: absolute; display: block; min-height: 0; padding: 0; background: #1b3a9e0d; border-radius: 2px; color: var(--pencil); font: 400 1.9cqw/1 var(--print-face); text-align: left; overflow: hidden; white-space: nowrap; }
 .blank:hover { background: #1b3a9e24; }

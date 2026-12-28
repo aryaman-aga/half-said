@@ -3,6 +3,7 @@
 const ADDRESSES = 'half-said.addresses';
 const ME = 'half-said.me';
 const NOTES = 'half-said.notes';
+const DETAILS = 'half-said.details';
 const recall = (key) => { try { return localStorage.getItem(key); } catch { return null; } }; // private windows may refuse
 const keep = (key, value) => { try { localStorage.setItem(key, value); } catch { /* it still works until the page closes */ } };
 const nameKey = (name) => name.trim().toLowerCase();
@@ -121,9 +122,13 @@ export const linesOf = (id) => [...new Set([...Object.keys(desk.papers[id]?.blan
   .filter((n) => /^\d+$/.test(n) && desk.typed[id]?.[n] !== null).sort((a, b) => a - b);
 
 // Notes the person saved. They live in this browser only.
-export const kept = { notes: [] };
+export const kept = { notes: [], details: {} };
 try { kept.notes = JSON.parse(recall(NOTES)) ?? []; } catch { /* start again */ }
 export const saveNotes = () => keep(NOTES, JSON.stringify(kept.notes));
+
+// Their name, phone and address for the next form, only after they said yes. They live in this browser only.
+try { kept.details = JSON.parse(recall(DETAILS)) ?? {}; } catch { /* start again */ }
+export function saveDetails(details) { kept.details = details; keep(DETAILS, JSON.stringify(details)); }
 
 export function setMe(name) { desk.me = name; keep(ME, name); refresh(); }
 

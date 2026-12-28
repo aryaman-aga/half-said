@@ -171,6 +171,30 @@ test('the questions about a form are asked in the language the person speaks', (
   assert.match(asks('en-IN'), /LANGUAGE:\nEnglish\n/);
 });
 
+test('questions sound the way family asks, unless the person chose formal', () => {
+  const rules = (language, isFormal) => namingPrompt({ text: 'Name', blanks: [{ n: 1, type: 'box' }], image: 'x', language, isFormal })[0].content;
+  assert.match(rules('ta-IN'), /"அம்மா பேரு என்ன\?", never "தாயின் பெயர் என்ன\?"/);
+  assert.equal(new Set(Object.keys(LANGUAGES).map((language) => rules(language))).size, Object.keys(LANGUAGES).length, 'each language has its own example');
+  assert.match(rules('ta-IN', true), /polite/);
+  assert.doesNotMatch(rules('ta-IN', true), /அம்மா/);
+});
+
+test('a question with stray Japanese letters in it is not asked aloud', () => {
+  const [good, bad] = parseNames('1 | Phone | number | Latin | no | ଫୋନ୍ ନମ୍ବର କଣ?\n2 | Phone | number | Latin | no | ସେの方ଙ୍କ ଫୋନ୍ ନମ୍ବର କଣ?', [{ n: 1 }, { n: 2 }]);
+  assert.equal(good.ask, 'ଫୋନ୍ ନମ୍ବର କଣ?');
+  assert.equal(bad.ask, undefined);
+  assert.equal(bad.label, 'Phone');
+});
+
+test('a formal email says so beside the message, with an English greeting only in English', () => {
+  const asked = (more) => draftPrompt({ about: 'fees', to: 'Ravi', ...more }).at(-1).content;
+  assert.doesNotMatch(asked({}), /TONE/);
+  assert.equal(asked({ isFormal: false }), asked({}), 'someone signed in who chose friendly');
+  assert.match(asked({ isFormal: true }), /TONE:\nFormal[^\n]*Dear \{name\}/);
+  assert.match(asked({ isFormal: true, language: 'Tamil' }), /TONE:\nFormal/);
+  assert.doesNotMatch(asked({ isFormal: true, language: 'Tamil' }), /Dear/);
+});
+
 test('each language offered can be asked for by name, in its own letters', () => {
   for (const words of ['বাংলায় লিখো', 'தமிழில் எழுதுங்க', 'తెలుగులో రాయండి', 'मराठीत लिही', 'ગુજરાતીમાં લખો', 'ಕನ್ನಡದಲ್ಲಿ ಬರೆಯಿರಿ', 'മലയാളത്തിൽ എഴുതൂ', 'ਪੰਜਾਬੀ ਵਿੱਚ ਲਿਖੋ', 'ଓଡ଼ିଆରେ ଲେଖ', 'हिंदी में लिखो', ...Object.values(LANGUAGES)]) assert.ok(namesLanguage(words), words);
   assert.ok(!namesLanguage('நான் வெள்ளிக்கிழமை late-ஆ வருவேன்'));

@@ -1,6 +1,7 @@
 // The paper form: from a photo, to numbered blanks, to a filled page.
-import { desk, download, isLocked, isTyped, make, refresh, stageOf, stamp, tell, type, unstamp, valueOf } from './desk.js';
+import { desk, download, isLocked, isTyped, kept, make, refresh, saveDetails, stageOf, stamp, tell, type, unstamp, valueOf } from './desk.js';
 import { findBlanks } from './blanks.js';
+import { mayRemember, merged, ownBlanks } from './details.js';
 import { onePagePdf } from './handover.js';
 import { drawAnswers, isPrivate, isTicked, wrongLength } from './ink.js';
 import { hasAccount, keepCopy } from './me.js';
@@ -22,6 +23,7 @@ let count = 1; // which form of this visit it is
 let editing = null; // the blank whose box is open
 let opened = ''; // its answer when the box opened
 let isSkipping = false; // they chose to leave required blanks empty
+let isAnswered = {}; // what they were asked about their own details on this form: fill, save
 
 const step = (name) => { for (const sheet of document.querySelectorAll('.sheet')) sheet.hidden = sheet.dataset.step !== name; };
 const settle = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r)); setTimeout(r, 120); }); // a hidden tab gets no frames
@@ -109,10 +111,12 @@ function restart() {
   state = 'none';
   checked = new Set();
   isSkipping = false;
+  isAnswered = {};
   delete desk.typed.form;
   delete desk.papers.form;
   delete desk.stamped.form;
   $('#photo').value = '';
+  showRemembered();
   step('empty');
   refresh();
 }
@@ -163,6 +167,7 @@ async function approve() {
   pdf = await makePdf(answers('ink'), 0.92);
   download(pdf, pdf.name);
   stamp('form', 'Downloaded filled-form.pdf. Print it, then sign it by hand.');
+  $(question() ? '#details' : '#form-note').focus(); // the button they pressed is gone
   if (!hasAccount()) return;
   const open = Object.fromEntries(Object.entries(answers('ink')).filter(([n, { value }]) => !isPrivate(fieldOf(Number(n)), value)));
   const reader = new FileReader();
@@ -171,6 +176,52 @@ async function approve() {
 }
 
 const formTitle = () => valueOf('form', fields().find((f) => f.kind === 'name' && valueOf('form', f.n))?.n) || 'no name on it';
+
+// --- their own name, phone and address ---
+
+const NAMES = { name: 'Name', phone: 'Phone', address: 'Address' };
+
+/** What may be put in from last time, before the PDF, and what may be remembered, after it. Nothing happens until they say yes. */
+function question() {
+  if (state !== 'ready') return null;
+  const own = Object.entries(ownBlanks(fields()));
+  if (!isLocked('form')) {
+    const rows = own.filter(([what, n]) => kept.details[what] && !valueOf('form', n)).map(([what, n]) => ({ n, label: nameOf(fieldOf(n)), value: kept.details[what] }));
+    return rows.length && !isAnswered.fill ? { what: 'fill', ask: 'Fill these in from last time?', yes: 'Fill them in', rows } : null;
+  }
+  const said = own.map(([what, n]) => [what, valueOf('form', n)]).filter(([what, value]) => value && mayRemember(what, value));
+  if (isAnswered.save || !said.some(([what, value]) => value !== kept.details[what])) return null;
+  const details = merged(kept.details, Object.fromEntries(said));
+  if (desk.me) details.name ??= desk.me; // most school forms never ask for the parent's own name
+  const rows = Object.keys(NAMES).filter((what) => details[what]).map((what) => ({ label: NAMES[what], value: details[what] }));
+  return { what: 'save', ask: 'Remember these for your next form?', yes: 'Remember them', details, rows };
+}
+
+const showRemembered = () => { $('#remembered').hidden = !Object.keys(kept.details).length; };
+
+function reply(isYes) {
+  const { what, rows, details } = question();
+  isAnswered[what] = true;
+  if (isYes && what === 'fill') for (const { n, value } of rows) type('form', n, value);
+  if (isYes && what === 'save') {
+    saveDetails(details);
+    desk.stamped.form = 'Remembered in this browser, for your next form.';
+  }
+  refresh();
+  $('#form-note').focus();
+}
+
+function paintDetails() {
+  const asked = question();
+  $('#details').hidden = !asked;
+  const news = asked?.what === 'fill' ? asked.ask : ''; // after the PDF the box takes the focus, and is read out by that
+  if ($('#details-news').textContent !== news) $('#details-news').textContent = news;
+  if (!asked) return;
+  $('#details-ask').textContent = asked.ask;
+  $('#details-list').replaceChildren(...asked.rows.flatMap(({ label, value }) => [make('dt', { textContent: label }), make('dd', { textContent: value })]));
+  $('#details-yes').textContent = asked.yes;
+  $('#details-shared').hidden = asked.what === 'fill';
+}
 
 async function makePdf(written, quality) {
   const sheet = Object.assign(document.createElement('canvas'), { width: page.width, height: page.height });
@@ -292,6 +343,7 @@ export function paintForm() {
               : empty ? `${empty} ${empty === 1 ? 'blank is' : 'blanks are'} empty. Say the answers, or tap one to type.` : 'Every blank is filled.';
     if (!needed.length) isSkipping = false;
   }
+  paintDetails();
   const isDone = isLocked('form');
   $('#form-ok').textContent = toCheck().length ? 'Check answers' : isSkipping ? 'Make it anyway' : 'Make the PDF';
   $('#form-ok').disabled = state === 'reading' || (state === 'ready' && !desk.papers.form) || !Object.values(answers()).some((a) => a.value) || Object.values(answers()).some((a) => a.value && a.stage !== 'ink');
@@ -317,7 +369,11 @@ export function startForm() {
   for (const again of document.querySelectorAll('[data-restart]')) again.onclick = restart;
   $('#form-ok').onclick = approve;
   $('#form-again').onclick = () => download(pdf, pdf.name);
-  $('#form-change').onclick = () => { pdf = null; unstamp('form'); };
+  $('#details-yes').onclick = () => reply(true);
+  $('#details-no').onclick = () => reply(false);
+  $('#forget').onclick = () => { saveDetails({}); showRemembered(); $('#form-title').focus(); };
+  showRemembered();
+  $('#form-change').onclick = () => { pdf = null; delete isAnswered.save; unstamp('form'); }; // a corrected phone is asked about again
   $('#form-add').onclick = () => {
     const isOn = $('#paper').toggleAttribute('data-adding');
     $('#form-add').textContent = isOn ? 'Tap where the blank starts' : 'Add a missed blank';

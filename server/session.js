@@ -103,6 +103,7 @@ export class Session {
   #hasLetter = false; // until a photo is given, the reply page writes an email like the email page
   #elsewhere; // what they were last told belongs on another page
   talking = false;
+  tone = {}; // from their account: asksFormal, writesFormal
 
   constructor({ sarvam, send, sendAudio, budget, times, onStop }) {
     Object.assign(this, { sarvam, send, sendAudio, budget, onStop, times: { ...TIMES, ...times } });
@@ -546,7 +547,7 @@ export class Session {
         const letter = () => this.#numbers.restore(facts.language ? text : text.replace(/[\u0900-\u0963]+/g, latin)); // a "बेटा" left in an English one
         const isUntranslated = () => !facts.language && text.match(/[\u0900-\u0963\u0980-\u0d7f]+/g)?.length > 2; // any Indian script. Now and then the model just copies
         const signal = AbortSignal.any([draft.abort.signal, this.#gone.signal, AbortSignal.timeout(DRAFT_MS)]);
-        for await (const piece of this.sarvam.write(draftPrompt(facts), { maxTokens: 2000 }, signal)) {
+        for await (const piece of this.sarvam.write(draftPrompt({ ...facts, isFormal: this.tone.writesFormal }), { maxTokens: 2000 }, signal)) {
           text += piece;
           if (this.#drafts.get(id) === draft && !isUntranslated()) this.send({ type: 'draft', id, text: letter() });
         }
@@ -674,7 +675,7 @@ export class Session {
     try {
       // Without the print, Gemma can still read the picture, only less well in Indian languages.
       const text = await this.sarvam.parse(Buffer.from(plain.split(',')[1], 'base64'), within(PRINT_MS)).catch(() => '');
-      const fields = parseNames(await this.sarvam.see(namingPrompt({ text: text.slice(0, 12_000), blanks, image: marked, language }), within(NAMING_MS)), blanks).map(withRules);
+      const fields = parseNames(await this.sarvam.see(namingPrompt({ text: text.slice(0, 12_000), blanks, image: marked, language, isFormal: this.tone.asksFormal }), within(NAMING_MS)), blanks).map(withRules);
       if (isStale()) return;
       if (!fields.some((f) => f.label)) throw new Error('nothing was named');
       this.#base = setForm(this.#base, fields);
