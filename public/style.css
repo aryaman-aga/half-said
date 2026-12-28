@@ -12,6 +12,7 @@ header { display: grid; grid-template-columns: auto 1fr auto; align-items: cente
 #language:disabled { opacity: .7; cursor: default; }
 #language option { background: #fff; color: #111; }
 h1 { font-size: inherit; }
+header a:not(.brand) { color: inherit; }
 
 /* One paper in the middle: an email, a date, or a form still being chosen. Once a form is on the desk, its email and dates go beside it. */
 main { flex: 1; display: grid; grid-template-columns: minmax(0, 46rem); justify-content: center; align-items: start; gap: var(--gap); padding: 1rem var(--side) 2rem; }

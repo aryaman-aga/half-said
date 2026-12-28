@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f5a4a">
+<title>Your account | Half-Said</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Devanagari:wdth,wght@75..125,400..700&family=Kalam:wght@400;700&display=swap">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="account.css">
+<script type="module" src="account.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to your account</a>
+<header>
+  <a class="brand" href="./">Half-Said</a>
+  <div class="who" id="who" hidden><span id="email"></span><button type="button" class="on-mat" id="logout">Log out</button></div>
+</header>
+
+<main id="main">
+  <p id="problem" role="alert"></p>
+  <p id="opening" role="status">Opening your account…</p>
+
+  <section class="sheet door" id="door" hidden>
+    <h1>Sign in to keep your emails and forms</h1>
+    <p>Find them again on any device, and choose how your emails end. You can use Half-Said without this.</p>
+    <a class="button" href="login">Sign in with Google</a>
+    <p class="small">Your account keeps your name, your email address, and the emails and forms you finish. ID, bank and card numbers you add are left out of saved forms, but anything already on the paper in your photo stays. You can delete all of it at any time.</p>
+  </section>
+
+  <div id="inside" hidden>
+    <h1 tabindex="-1">Your account</h1>
+    <div class="columns">
+      <section class="sheet" aria-labelledby="papers-title">
+        <h2 id="papers-title" tabindex="-1">Past emails and forms</h2>
+        <p id="none" hidden>Nothing here yet. Finish an <a href="email">email</a> or a <a href="form">form</a> and it shows up here.</p>
+        <ul id="papers"></ul>
+        <p class="small" id="most" hidden>The newest 100 emails and 30 forms are kept.</p>
+      </section>
+
+      <div class="side">
+        <form class="sheet letter" id="ending">
+          <h2>How your emails end</h2>
+          <label>Your name<input name="name" autocomplete="name" maxlength="80"></label>
+          <label>Sign-off<textarea name="signOff" class="hand" rows="3" maxlength="500"></textarea></label>
+          <div class="row"><button type="submit">Save</button><p role="status" id="saved"></p></div>
+        </form>
+
+        <section class="sheet" aria-labelledby="usage-title">
+          <h2 id="usage-title">Used this month</h2>
+          <dl id="usage"></dl>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <section class="pricing" aria-labelledby="pricing-title">
+    <h2 id="pricing-title">Pricing</h2>
+    <p class="treat hand">Enjoy, right now it’s on Sarvam.</p>
+    <p>Nothing is charged today. These plans may come later.</p>
+    <div class="plans">
+      <article class="bill"><h3>Free</h3><p class="price">₹0</p><ul><li>3 forms a month</li><li>10 emails a month</li></ul></article>
+      <article class="bill"><h3>Plus</h3><p class="price">₹99 <span>a month</span></p><ul><li>15 forms a month</li><li>50 emails a month</li></ul></article>
+    </div>
+  </section>
+
+  <div class="end" id="end" hidden><button type="button" class="on-mat" id="erase">Delete my account</button><p class="small">This deletes your saved emails, forms and usage too.</p></div>
+</main>
+
+<template id="email-row"><li><details><summary><b></b><span class="small"></span></summary><p class="text hand"></p><div class="row"><a class="button" target="_blank" rel="noopener">Open in Gmail</a><button type="button" class="quiet copy">Copy</button><button type="button" class="quiet danger">Delete</button></div></details></li></template>
+<template id="form-row"><li><details><summary><b></b><span class="small"></span></summary><div class="row"><a class="button" download="filled-form.pdf">Download the PDF</a><button type="button" class="quiet danger">Delete</button></div></details></li></template>
+</body>
+</html>

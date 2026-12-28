@@ -1,8 +1,9 @@
 // The emails and calendar entries.
 import { addressOf, desk, download, fill, isLocked, isSettled, isTyped, kept, linesOf, make, saveNotes, setAddress, setMe, stageOf, stamp, tell, type, unstamp, valueOf, wasOf } from './desk.js';
-import { calendarFile, calendarLink, gmailLink, mailLink, noteText, splitDraft, whatsAppLink, withGaps, withNames } from './handover.js';
+import { calendarFile, calendarLink, gmailLink, mailLink, noteText, splitDraft, whatsAppLink, withGaps, withNames, withSignOff } from './handover.js';
 import { approvedForm, checkForm, hasForm } from './form.js';
 import { think, umm } from './umm.js';
+import { keepCopy } from './me.js';
 
 const $ = (selector) => document.querySelector(selector);
 const box = $('#cards');
@@ -23,7 +24,7 @@ function letterOf(id) {
     names,
     to: addressOf(names.name),
     subject: desk.typed[id]?.subject ?? draft.subject,
-    body: withNames(desk.typed[id]?.body ?? draft.body, names),
+    body: withNames(desk.typed[id]?.body ?? withSignOff(draft.body, desk.signOff), names),
     isReady: isTyped(id, 'body') || Boolean(desk.drafts[id]?.done),
   };
 }
@@ -83,6 +84,12 @@ function setStamp(card, isOn) {
 
 // --- handing a finished paper over ---
 
+function finish(id, how, note) {
+  const { names, to, subject, body } = letterOf(id);
+  stamp(id, note);
+  keepCopy({ key: id, kind: 'email', to: names.name, address: to, subject, body, how });
+}
+
 function openGmail(id) {
   const letter = letterOf(id);
   const pdf = valueOf(id, 'attach') && approvedForm();
@@ -93,7 +100,7 @@ function openGmail(id) {
     !link.includes('&body=') && 'The email was too long to go along, so copy it from here',
     pdf && `Attach ${pdf.name}, which has just downloaded`,
   ].filter(Boolean).join('. ');
-  stamp(id, `Opened in Gmail. ${steps ? `${steps}, then press Send.` : 'Press Send there.'}`);
+  finish(id, 'Opened in Gmail', `Opened in Gmail. ${steps ? `${steps}, then press Send.` : 'Press Send there.'}`);
 }
 
 async function handOverMail(id) {
@@ -101,7 +108,7 @@ async function handOverMail(id) {
   const openMail = () => make('a', { href: mailLink({ to, subject, body }) }).click();
   if (!valueOf(id, 'attach')) {
     openMail();
-    return stamp(id, 'Opened in your mail app. Press Send there.');
+    return finish(id, 'Opened in a mail app', 'Opened in your mail app. Press Send there.');
   }
   const pdf = approvedForm();
   if (!pdf) return checkForm();
@@ -112,7 +119,7 @@ async function handOverMail(id) {
     if (to) navigator.clipboard?.writeText(to).catch(() => {});
     try {
       await navigator.share({ files: [pdf], title: subject, text: body });
-      return stamp(id, to ? `Handed to the app you chose. Paste ${to} in its To line, then press Send.` : 'Handed to the app you chose. Add the address there, then press Send.');
+      return finish(id, 'Shared', to ? `Handed to the app you chose. Paste ${to} in its To line, then press Send.` : 'Handed to the app you chose. Add the address there, then press Send.');
     } catch (error) {
       if (error.name === 'AbortError') return; // they closed the share sheet
     } finally {
@@ -121,7 +128,7 @@ async function handOverMail(id) {
   }
   download(pdf, pdf.name);
   openMail();
-  stamp(id, `Opened in your mail app. Attach ${pdf.name}, which has just downloaded, then press Send.`);
+  finish(id, 'Opened in a mail app', `Opened in your mail app. Attach ${pdf.name}, which has just downloaded, then press Send.`);
 }
 
 function handOverEvent(id, asFile) {
@@ -328,6 +335,7 @@ export function paint() {
       }
       if (card.dataset.name !== name) { card.dataset.name = name; address.value = to; } else fill(address, to);
       fill(card.querySelector('[name=me]'), desk.me);
+      card.querySelector('[name=me]').closest('.field').hidden = Boolean(desk.signOff); // their account says how it ends
       for (const [name, value] of Object.entries({ subject, body })) {
         const input = card.querySelector(`[name=${name}]`);
         fill(input, value);

@@ -4,6 +4,7 @@ import { paint, showKept } from './cards.js';
 import { connect, desk, localDay, onChange, refresh, sendSound, tell } from './desk.js';
 import { formNews, hasForm, isFormReady, paintForm, startForm } from './form.js';
 import { isLetterReady, isSampleLetter, letterNews, startLetter } from './letter.js';
+import { whoIsIt } from './me.js';
 
 const $ = (selector) => document.querySelector(selector);
 const PAGES = {
@@ -229,6 +230,7 @@ for (const part of ['title', 'help', 'example']) $(`#hint-${part}`).textContent 
 startForm();
 startLetter();
 showKept();
+whoIsIt();
 connect({ onMessage, onLost, onSound: (samples) => { if (sound && mode === 'talking') sound.play('question', samples); } });
 document.fonts.ready.then(refresh); // the page picture is drawn, so it needs the handwriting to have arrived
 document.fonts.load('20px Kalam', 'aअ').then(refresh);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calendarFile, calendarLink, gmailLink, mailLink, noteText, onePagePdf, splitDraft, whatsAppLink, withGaps, withNames } from '../public/handover.js';
+import { calendarFile, calendarLink, gmailLink, mailLink, noteText, onePagePdf, splitDraft, whatsAppLink, withGaps, withNames, withSignOff } from '../public/handover.js';
 import { combLetters, fit, isTicked } from '../public/ink.js';
 
 test('the mail link carries the address, subject and body whole, in any script', () => {
@@ -113,4 +113,14 @@ test('a list leaves as plain lines anyone can read, and a note as sentences', ()
   assert.equal(noteText({ title: 'Groceries', as: 'list', lines: ['3 litre milk', 'atta & eggs'] }), 'Groceries\n- 3 litre milk\n- atta & eggs');
   assert.equal(noteText({ title: '', as: 'note', lines: ['One.', 'Two.'] }), 'One.\nTwo.');
   assert.equal(new URL(whatsAppLink('a & b\n- दूध')).searchParams.get('text'), 'a & b\n- दूध');
+});
+
+test('a saved sign-off takes the place of the one the letter came with', () => {
+  const mine = 'Dhanyavaad,\nMeera';
+  assert.equal(withSignOff('Hello {name},\n\nI am late.\n\nRegards,\n{me}', mine), 'Hello {name},\n\nI am late.\n\nDhanyavaad,\nMeera');
+  assert.equal(withSignOff('नमस्ते {name},\n\nगेट बंद है।\n\nधन्यवाद,\n{me}\n', mine), 'नमस्ते {name},\n\nगेट बंद है।\n\nDhanyavaad,\nMeera');
+  assert.equal(withSignOff('I am late.\n\n{me}', mine), 'I am late.\n\nDhanyavaad,\nMeera', 'a sentence is never taken for a sign-off');
+  assert.equal(withSignOff('Hello {name},\n\nI am', mine), 'Hello {name},\n\nI am', 'nothing changes while the letter is still arriving');
+  assert.equal(withSignOff('Hi\n\nRegards,\n{me}', ''), 'Hi\n\nRegards,\n{me}');
+  assert.equal(withSignOff('Hi\n\nRegards,\n{me}', '$& $1'), 'Hi\n\n$& $1');
 });

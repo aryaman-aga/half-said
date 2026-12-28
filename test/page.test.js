@@ -36,10 +36,11 @@ test('the separate front page opens the live app, and keeps no half-working copy
   const page = readFileSync(join(out, 'index.html'), 'utf8');
   const links = [...page.matchAll(/<a class="button[^>]*>/g)].map(([tag]) => tag);
   assert.equal(links.length, 7);
+  assert.match(page, /<a href="account\/">Sign in<\/a>/);
   assert.match(page.slice(0, page.indexOf('</section>')), /href="form\/"[^]*href="email\/"[^]*href="reply\/"/, 'all three at the top');
   for (const tag of links) assert.match(tag, /href="(form|email|date|reply)\/">$/, 'in the same tab, to a waiting page of its own');
-  for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg', 'form/index.html', 'email/index.html', 'date/index.html', 'reply/index.html', 'sample-letter.svg', 'waking.js', 'wake.js']) assert.ok(existsSync(join(out, file)), file);
-  assert.ok(!existsSync(join(out, 'desk.html')));
+  for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg', 'form/index.html', 'email/index.html', 'date/index.html', 'reply/index.html', 'account/index.html', 'sample-letter.svg', 'waking.js', 'wake.js']) assert.ok(existsSync(join(out, file)), file);
+  for (const file of ['desk.html', 'account.html', 'account.js']) assert.ok(!existsSync(join(out, file)), file);
   const waiting = readFileSync(join(out, 'email/index.html'), 'utf8');
   for (const [, link] of waiting.matchAll(/(?:href|src)="([^"]+)"/g)) assert.match(link, /^(?:\/|https:)/, 'it sits one folder down');
 });
@@ -86,7 +87,7 @@ function openStrip(page = 'form', openSound = () => {}) {
   let answer;
   const around = {
     openSound, paint: nothing, showKept: nothing, desk, localDay: nothing, onChange: nothing, refresh: nothing, sendSound: nothing,
-    formNews: nothing, hasForm: nothing, isFormReady: nothing, paintForm: nothing, startForm: nothing, isLetterReady: nothing, isSampleLetter: nothing, letterNews: nothing, startLetter: nothing,
+    formNews: nothing, hasForm: nothing, isFormReady: nothing, paintForm: nothing, startForm: nothing, isLetterReady: nothing, isSampleLetter: nothing, letterNews: nothing, startLetter: nothing, whoIsIt: nothing,
     connect: ({ onMessage }) => { answer = onMessage; },
     tell: (m) => { sent.push(m.text ? `${m.type}: ${m.text}` : m.type); told.push(m); },
     document: { documentElement: { dataset: { for: page } }, querySelector: find, querySelectorAll: () => [], fonts: { ready: Promise.resolve(), load: async () => {} } },
@@ -214,4 +215,15 @@ test('leaving the page gives the turn back, because the browser may keep a page 
   answer({ type: 'talking' });
   on.pagehide();
   assert.equal(sent.at(-1), 'stop');
+});
+
+test('a saved form leaves out ID, bank and card numbers, whatever the box was called', async () => {
+  const { isPrivate } = await import('../public/ink.js');
+  const text = { kind: 'text', label: 'Remarks' };
+  assert.ok(isPrivate({ kind: 'id', label: '' }, '1234'));
+  assert.ok(isPrivate({ kind: 'text', label: 'A/c No' }, '4321'));
+  assert.ok(isPrivate(text, '987654321'), 'a nine digit number may be a bank account');
+  for (const value of ['1234 5678 9012', '३४५६ ७८९० १२३४', 'ABC1234567', 'K1234567', '4111-1111-1111-1111', 'ABCDE1234F', 'abcde1234f', 'A/c 12345678901']) assert.ok(isPrivate(text, value), value);
+  for (const value of ['Aarav Sharma', '12/05/2015', '6', 'Flat 12, 4th floor, 2nd lane, Andheri 400053']) assert.ok(!isPrivate(text, value), value);
+  for (const value of ['9876543210', '+91 98765 43210']) assert.ok(!isPrivate({ kind: 'number', label: 'Parent phone' }, value), value);
 });

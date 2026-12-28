@@ -20,6 +20,8 @@ export const desk = {
   stamped: {}, // paper ID to what happened when it was approved
   ticked: {}, // note ID to { line: true }
   me: recall(ME) ?? '',
+  signOff: '', // from their account
+  round: 0, // up by one at every "New email", because its papers are numbered from 1 again
 };
 
 export const onChange = (run) => changed.add(run);
@@ -56,6 +58,7 @@ function takeDraft({ id, again, failed, text, done }) {
 
 /** Everything but the person's own name and the addresses they typed. */
 function clear() {
+  desk.round++;
   for (const part of [desk.papers, desk.early, desk.drafts, desk.typed, desk.stamped, desk.ticked, taken]) {
     for (const id of Object.keys(part)) delete part[id];
   }

@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { createSarvam } from '../server/sarvam.js';
 import { createApp } from '../server/index.js';
+import { Budget } from '../server/session.js';
 import { startFake } from './fake-sarvam.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -13,7 +14,8 @@ const TALK = { type: 'talk', today: '2026-12-24', language: 'hi-IN' };
 
 async function setup(t, limits, options) {
   const fake = await startFake(options);
-  const app = createApp({ sarvam: createSarvam({ key: 'secret-key', base: fake.base, pollMs: 2 }), limits });
+  const budget = new Budget({ read: 45, draft: 10 });
+  const app = createApp({ sarvam: createSarvam({ key: 'secret-key', base: fake.base, pollMs: 2 }), limits, budget });
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
   const host = `127.0.0.1:${app.address().port}`;
   t.after(() => { fake.close(); app.closeAllConnections(); app.close(); });
@@ -30,7 +32,7 @@ async function setup(t, limits, options) {
     };
     return { ws, got, tell, until };
   }
-  return { fake, host, join };
+  return { fake, host, join, budget };
 }
 
 test('the page is served, and nothing outside public is', async (t) => {
@@ -65,10 +67,11 @@ test('typed words become a paper, from start to finish', async (t) => {
 });
 
 test('five people talk at once, and the sixth is let in when one of them stops', async (t) => {
-  const { join } = await setup(t);
+  const { join, budget } = await setup(t);
   const people = await Promise.all(Array.from({ length: 7 }, () => join()));
   const [, , third, , , sixth, seventh] = people;
   for (const who of people.slice(0, 5)) { who.tell({ ...TALK, typed: true }); await who.until('talking'); }
+  assert.equal(budget.people, 5, 'they share the requests');
   sixth.tell(TALK);
   await sixth.until('queue', (m) => m.ahead === 1);
   seventh.tell(TALK);

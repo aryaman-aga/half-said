@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { complain, createAccounts } from './accounts.js';
 import { LANGUAGES } from './prompts.js';
 import { createSarvam } from './sarvam.js';
 import { Budget, Session } from './session.js';
@@ -24,6 +25,7 @@ const AUDIO_HEAD_START_MS = 5_000;
 const MAX_MESSAGE = 6 * 1024 * 1024; // two photos of a page
 const MAX_TEXT = 2_000;
 const MAX_BLANKS = 90;
+const COUNT_MS = 5_000; // what a signed-in person used is added up this often, not at every call
 const PING_MS = 25_000; // keeps hosting proxies from closing a quiet socket
 
 const PAPER = /^(?:form|(?:mail|event|note)\d{1,3})$/;
@@ -37,9 +39,8 @@ const isNumber = (n) => Number.isInteger(n) && n > 0 && n < 1000;
 const isPhoto = (s) => typeof s === 'string' && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(s); // "/9j/" is how every JPEG begins
 const isBlanks = (list) => Array.isArray(list) && list.length > 0 && list.length <= MAX_BLANKS && list.every((b) => isNumber(b?.n) && SHAPES.includes(b.type));
 
-export function createApp({ sarvam, limits: given = {} }) {
+export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUNT_MS, budget = new Budget(PER_MINUTE) }) {
   const limits = { ...LIMITS, ...given };
-  const budget = new Budget(PER_MINUTE);
   const line = []; // everyone who wants to talk. The first `atOnce` are talking
   let day = '';
   let used = { talk: new Map(), form: new Map() }; // visitor to count. In memory only, and forgotten every day
@@ -48,11 +49,13 @@ export function createApp({ sarvam, limits: given = {} }) {
   const files = new Set(readdirSync(PUBLIC, { withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith('.')).map((f) => f.name));
   const http = createServer((req, res) => {
     const asked = req.url.split('?')[0].slice(1) || 'index.html';
-    const name = PAGES.includes(asked) ? 'desk.html' : asked; // which.js reads the address to tell them apart
+    const name = PAGES.includes(asked) ? 'desk.html' : asked === 'account' ? 'account.html' : asked; // which.js reads the address to tell the three apart
     const reply = (status, type, body) => {
       res.writeHead(status, { ...HEADERS, 'content-type': type.startsWith('image/') ? type : `${type}; charset=utf-8` });
       res.end(req.method === 'HEAD' ? undefined : body);
     };
+    if (accounts?.owns(asked)) return void accounts.handle(req, res, asked);
+    if (asked === 'api/me') return reply(200, 'application/json', '{"on":false,"person":null}');
     if (req.method !== 'GET' && req.method !== 'HEAD') return reply(405, 'text/plain', 'Not allowed');
     if (!files.has(name)) return reply(404, 'text/plain', 'Not found');
     reply(200, TYPES[extname(name)] ?? 'application/octet-stream', readFileSync(PUBLIC + name));
@@ -97,7 +100,22 @@ export function createApp({ sarvam, limits: given = {} }) {
     // shortcut: a visitor can fake this header. The daily limit still caps the spend.
     const visitor = (limits.trustProxy && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
     const send = (message) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
-    const start = () => new Session({ sarvam, send, budget, sendAudio: (pcm) => ws.send(pcm), onStop: () => { leave(me); if (isBack) queueUp(); } });
+    const person = accounts?.personOf(req).catch(complain);
+    let used = { tokens: 0, forms: 0, seconds: 0 };
+    let counting;
+    async function writeDown() {
+      counting = null;
+      const now = used;
+      used = { tokens: 0, forms: 0, seconds: 0 };
+      const who = await person;
+      if (who) await accounts.addUsage(who.id, now).catch(complain);
+    }
+    function tally(what, amount) {
+      used[what] += amount;
+      if (accounts) counting ??= setTimeout(writeDown, countMs);
+    }
+    const counted = sarvam.countedBy((tokens) => tally('tokens', tokens));
+    const start = () => new Session({ sarvam: counted, send, budget, sendAudio: (pcm) => ws.send(pcm), onStop: () => { leave(me); if (isBack) queueUp(); } });
     let session = start();
     const most = AUDIO_HEAD_START_MS * AUDIO_BYTES_PER_MS;
     let allowance = most;
@@ -128,6 +146,7 @@ export function createApp({ sarvam, limits: given = {} }) {
         last = now;
         if (data.length > allowance) return;
         allowance -= data.length;
+        if (session.talking) tally('seconds', data.length / AUDIO_BYTES_PER_MS / 1000);
         return session.audio(data);
       }
       let m;
@@ -152,6 +171,7 @@ export function createApp({ sarvam, limits: given = {} }) {
           if (!isPhoto(m.plain) || !isPhoto(m.marked) || !isBlanks(m.blanks)) return;
           const message = refusal('form', visitor);
           if (message) return send({ type: 'refused', what: 'form', message });
+          tally('forms', 1);
           return void session.form({ language: isLanguage(m.language) ? m.language : undefined, plain: m.plain, marked: m.marked, blanks: m.blanks.map(({ n, type, cells }) => ({ n, type, cells: isNumber(cells) ? cells : 0 })) });
         }
         case 'letter': {
@@ -192,6 +212,13 @@ export function createApp({ sarvam, limits: given = {} }) {
   return http;
 }
 
+async function openDatabase(connectionString) {
+  const { default: pg } = await import('pg');
+  const pool = new pg.Pool({ connectionString, max: 3, connectionTimeoutMillis: 10_000, query_timeout: 10_000 });
+  pool.on('error', complain); // a free database hangs up when it is idle, and that must not stop the app
+  return pool;
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const key = process.env.SARVAM_API_KEY?.trim(); // hosts' settings pages often add a line break
   const { SARVAM_BASE: base, PORT = 3001, TRUST_PROXY } = process.env;
@@ -204,8 +231,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     if (!Number.isInteger(n) || n < 0) { console.error(`${name} must be a whole number.`); process.exit(1); }
     return n;
   };
+  const { DATABASE_URL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, RENDER_EXTERNAL_URL } = process.env; // Render sets the last one itself
+  const hasAccounts = Boolean(DATABASE_URL && GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
   const app = createApp({
     sarvam: createSarvam({ key, base: base || undefined }),
+    accounts: hasAccounts ? createAccounts({
+      db: await openDatabase(DATABASE_URL.trim()),
+      google: { id: GOOGLE_CLIENT_ID.trim(), secret: GOOGLE_CLIENT_SECRET.trim() },
+      origin: RENDER_EXTERNAL_URL || `http://localhost:${PORT}`,
+    }) : undefined,
     limits: {
       talksPerVisitor: limit('MAX_TALKS_PER_VISITOR', LIMITS.talksPerVisitor),
       talksPerDay: limit('MAX_TALKS_PER_DAY', LIMITS.talksPerDay),
@@ -214,5 +248,5 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       trustProxy: TRUST_PROXY === '1',
     },
   });
-  app.listen(PORT, () => console.log(`Half-Said is ready: http://localhost:${PORT}`));
+  app.listen(PORT, () => console.log(`Half-Said is ready: http://localhost:${PORT}${hasAccounts ? ', with accounts' : ''}`));
 }

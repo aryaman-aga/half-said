@@ -1,0 +1,197 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { PGlite } from '@electric-sql/pglite';
+import WebSocket from 'ws';
+import { createAccounts } from '../server/accounts.js';
+import { createApp } from '../server/index.js';
+import { createSarvam } from '../server/sarvam.js';
+import { startFake } from './fake-sarvam.js';
+
+const PDF = Buffer.from('%PDF-1.4 a filled form').toString('base64');
+const listen = async (server) => { server.listen(0, '127.0.0.1'); await once(server, 'listening'); return `127.0.0.1:${server.address().port}`; };
+
+/** The app with a real database in memory, and a stand-in Google that signs in whoever `claims` says. */
+async function setup(t, { db, mostStored } = {}) {
+  const claims = { aud: 'our-id', iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 600, sub: 'g1', name: 'Meera Sharma', email: 'meera@example.com' };
+  const asked = [];
+  const google = createServer(async (req, res) => {
+    let body = '';
+    for await (const piece of req) body += piece;
+    asked.push(Object.fromEntries(new URLSearchParams(body)));
+    res.end(JSON.stringify({ id_token: `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.x` }));
+  });
+  const tokenUrl = `http://${await listen(google)}/token`;
+  const fake = await startFake();
+  const own = db ?? new PGlite();
+  const accounts = createAccounts({ db: own, google: { id: 'our-id', secret: 'our-secret', tokenUrl }, origin: 'https://app.test', mostStored });
+  const app = createApp({ sarvam: createSarvam({ key: 'k', base: fake.base, pollMs: 2 }), accounts, countMs: 5 });
+  const host = await listen(app);
+  t.after(async () => { google.close(); fake.close(); app.closeAllConnections(); app.close(); if (!db) await own.close(); });
+
+  const ask = (path, { cookie, method = 'GET', body, origin = `http://${host}` } = {}) => fetch(`http://${host}${path}`, {
+    method, redirect: 'manual', headers: { ...(cookie && { cookie }), ...(method !== 'GET' && { origin }), ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body),
+  });
+  const cookieOf = (res, name) => res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`));
+  async function signIn(as = {}) {
+    Object.assign(claims, as);
+    const start = await ask('/login');
+    const state = cookieOf(start, 'hs_state').split(';')[0];
+    const done = await ask(`/login/done?code=c1&state=${new URL(start.headers.get('location')).searchParams.get('state')}`, { cookie: state });
+    return { start, done, cookie: cookieOf(done, 'hs')?.split(';')[0] };
+  }
+  const save = (cookie, more = {}) => ask('/api/papers', { cookie, method: 'POST', body: { key: 'k1', kind: 'email', title: 'Fees', to: 'Ravi', address: 'ravi@example.com', subject: 'Fees', body: 'Hello', how: 'Opened in Gmail', ...more } });
+  const account = async (cookie) => (await ask('/api/account', { cookie })).json();
+  return { host, db: own, asked, ask, signIn, save, account, cookieOf };
+}
+
+test('signing in with Google, and logging out', async (t) => {
+  const { ask, signIn, asked, db, cookieOf } = await setup(t);
+  assert.deepEqual(await (await ask('/api/me')).json(), { on: true, person: null });
+  const { start, done, cookie } = await signIn();
+  const to = new URL(start.headers.get('location'));
+  assert.equal(to.origin, 'https://accounts.google.com');
+  assert.equal(to.searchParams.get('redirect_uri'), 'https://app.test/login/done');
+  assert.equal(to.searchParams.get('scope'), 'openid email profile');
+  assert.equal(asked[0].client_secret, 'our-secret');
+  assert.equal(done.headers.get('location'), '/account');
+  assert.match(cookieOf(done, 'hs'), /HttpOnly; Secure; SameSite=Lax/);
+  assert.deepEqual((await (await ask('/api/me', { cookie })).json()).person, { name: 'Meera Sharma', email: 'meera@example.com', signOff: 'Regards,\nMeera Sharma' });
+  const { rows } = await db.query('select token from sessions');
+  assert.ok(!cookie.includes(rows[0].token), 'the database never holds a login that works');
+  assert.equal((await ask('/logout', { cookie, method: 'POST' })).status, 204);
+  assert.equal((await (await ask('/api/me', { cookie })).json()).person, null, 'the old login is dead, not only forgotten');
+});
+
+test('a sign-in that did not start here, or is not meant for us, is refused', async (t) => {
+  const { ask, signIn } = await setup(t);
+  for (const [path, cookie] of [['/login/done?code=c&state=abc', undefined], ['/login/done?code=c&state=abc', 'hs_state=other'], ['/login/done?code=c&state=', 'hs_state='], ['/login/done?error=access_denied', undefined]]) {
+    const res = await ask(path, { cookie });
+    assert.equal(res.headers.get('location'), '/account?problem', path);
+    assert.ok(!res.headers.getSetCookie().some((c) => c.startsWith('hs=')));
+  }
+  assert.equal((await signIn({ aud: 'another-app' })).cookie, undefined);
+  assert.equal((await signIn({ aud: 'our-id', exp: 1 })).cookie, undefined);
+  assert.equal((await signIn({ exp: Date.now() / 1000 + 600, iss: 'https://evil.test' })).cookie, undefined);
+});
+
+test('a finished email and form are kept, and opening the same one twice keeps one', async (t) => {
+  const { ask, signIn, save, account } = await setup(t);
+  const { cookie } = await signIn();
+  assert.equal((await save(cookie)).status, 204);
+  await save(cookie, { body: 'Hello again' });
+  await save(cookie, { key: 'k2', kind: 'form', title: 'Aarav', pdf: PDF });
+  const { papers, usage } = await account(cookie);
+  assert.deepEqual(papers.map((p) => [p.kind, p.title]), [['form', 'Aarav'], ['email', 'Fees']]);
+  assert.equal(papers[1].body, 'Hello again');
+  assert.equal(papers[0].pdf, undefined, 'the list does not carry the files');
+  assert.equal(usage.emails, 1);
+  const file = await ask(`/api/papers/${papers[0].id}`, { cookie });
+  assert.equal(file.headers.get('content-type'), 'application/pdf');
+  assert.match(file.headers.get('content-disposition'), /^attachment/);
+  assert.match(await file.text(), /^%PDF-1\.4 a filled/);
+});
+
+test('nobody can see or remove what is not theirs', async (t) => {
+  const { ask, signIn, save, account } = await setup(t);
+  const meera = (await signIn()).cookie;
+  await save(meera, { kind: 'form', pdf: PDF });
+  const [{ id }] = (await account(meera)).papers;
+  const ravi = (await signIn({ sub: 'g2', name: 'Ravi', email: 'ravi@example.com' })).cookie;
+  assert.deepEqual((await account(ravi)).papers, []);
+  assert.equal((await ask(`/api/papers/${id}`, { cookie: ravi })).status, 404);
+  await ask(`/api/papers/${id}`, { cookie: ravi, method: 'DELETE' });
+  await ask('/api/me', { cookie: ravi, method: 'DELETE' });
+  assert.equal((await account(meera)).papers.length, 1);
+  for (const [path, method, body] of [['/api/account'], [`/api/papers/${id}`], ['/api/papers', 'POST', { key: 'x' }], [`/api/papers/${id}`, 'DELETE'], ['/api/me', 'PUT', {}], ['/api/me', 'DELETE']]) {
+    assert.equal((await ask(path, { method, body })).status, 401, `${method} ${path}`);
+  }
+});
+
+test('another site cannot act for someone who is signed in', async (t) => {
+  const { ask, signIn, account, save } = await setup(t);
+  const { cookie } = await signIn();
+  await save(cookie);
+  for (const origin of ['https://evil.test', 'null']) assert.equal((await ask('/api/me', { cookie, method: 'DELETE', origin })).status, 403);
+  assert.equal((await account(cookie)).papers.length, 1);
+});
+
+test('nonsense is refused, and a wrong number is not an error', async (t) => {
+  const { ask, signIn, save, host } = await setup(t);
+  const { cookie } = await signIn();
+  for (const more of [{ kind: 'note' }, { key: '' }, { body: 'x'.repeat(20_001) }, { title: 7 }, { kind: 'form' }, { kind: 'form', pdf: Buffer.from('<script>').toString('base64') }]) assert.equal((await save(cookie, more)).status, 400, JSON.stringify(more).slice(0, 60));
+  for (const id of ['99', 'abc', '99999999999999999999']) assert.equal((await ask(`/api/papers/${id}`, { cookie })).status, 404, id);
+  const big = await fetch(`http://${host}/api/papers`, { method: 'POST', headers: { cookie, origin: `http://${host}` }, body: 'x'.repeat(2 * 1024 * 1024) }).then((r) => r.status, () => 413);
+  assert.equal(big, 413);
+});
+
+test('the name and the sign-off can be changed, and everything can be deleted', async (t) => {
+  const { ask, signIn, save, db } = await setup(t);
+  const { cookie } = await signIn();
+  await save(cookie);
+  assert.equal((await ask('/api/me', { cookie, method: 'PUT', body: { name: 'Meera', signOff: 'Dhanyavaad,\nMeera' } })).status, 204);
+  assert.equal((await (await ask('/api/me', { cookie })).json()).person.signOff, 'Dhanyavaad,\nMeera');
+  await signIn();
+  assert.equal((await (await ask('/api/me', { cookie })).json()).person.signOff, 'Dhanyavaad,\nMeera', 'signing in again changes nothing');
+  assert.equal((await ask('/api/me', { cookie, method: 'PUT', body: { name: 'M', signOff: 'x'.repeat(501) } })).status, 400);
+  assert.equal((await ask('/api/me', { cookie, method: 'DELETE' })).status, 204);
+  for (const table of ['people', 'sessions', 'papers', 'usage']) assert.equal((await db.query(`select * from ${table}`)).rows.length, 0, table);
+});
+
+test('no one can fill the database', async (t) => {
+  const { signIn, save, account, ask } = await setup(t, { mostStored: 0 });
+  const { cookie } = await signIn();
+  assert.equal((await save(cookie, { kind: 'form', pdf: PDF })).status, 507);
+  assert.equal((await save(cookie)).status, 507);
+  assert.deepEqual((await account(cookie)).papers, []);
+  assert.equal((await ask('/api/me', { cookie })).status, 200, 'signing in still works');
+});
+
+test('only the newest 30 forms and 100 emails are kept', async (t) => {
+  const { signIn, save, account } = await setup(t);
+  const { cookie } = await signIn();
+  for (let i = 1; i <= 102; i++) await save(cookie, { key: `k${i}`, title: `Email ${i}` });
+  for (let i = 1; i <= 31; i++) await save(cookie, { key: `f${i}`, kind: 'form', title: `Form ${i}`, pdf: PDF });
+  const { papers } = await account(cookie);
+  const kept = (kind) => papers.filter((p) => p.kind === kind).map((p) => p.title);
+  assert.deepEqual([kept('email').length, kept('email').at(-1)], [100, 'Email 3']);
+  assert.deepEqual([kept('form').length, kept('form').at(-1)], [30, 'Form 2']);
+});
+
+test('talking while signed in counts tokens, and someone signed out is not counted', async (t) => {
+  const { host, signIn, account, db } = await setup(t);
+  const { cookie } = await signIn();
+  const talk = async (headers) => {
+    const ws = new WebSocket(`ws://${host}/desk`, { origin: `http://${host}`, headers });
+    await once(ws, 'open');
+    const heard = [];
+    ws.on('message', (data, isBinary) => { if (!isBinary) heard.push(JSON.parse(data).type); });
+    ws.send(JSON.stringify({ type: 'talk', today: '2026-12-28', language: 'hi-IN', typed: true, page: 'email' }));
+    for (let i = 0; i < 200 && !heard.includes('talking'); i++) await new Promise((r) => setTimeout(r, 5));
+    ws.send(JSON.stringify({ type: 'say', text: 'email Ravi about fees' }));
+    for (let i = 0; i < 200 && !heard.includes('draft'); i++) await new Promise((r) => setTimeout(r, 5));
+    ws.close();
+    await new Promise((r) => setTimeout(r, 60));
+  };
+  await talk({});
+  assert.equal((await db.query('select * from usage')).rows.length, 0);
+  await talk({ cookie });
+  assert.ok((await account(cookie)).usage.tokens > 0);
+});
+
+test('when the database is down the app still opens', async (t) => {
+  const { ask } = await setup(t, { db: { query: async () => { throw Object.assign(new Error('secret words'), { code: 'ECONNREFUSED' }); } } });
+  assert.equal((await ask('/email')).status, 200);
+  assert.equal((await ask('/api/me', { cookie: 'hs=abc' })).status, 503);
+});
+
+test('without its settings the app has no accounts, and says so', async (t) => {
+  const fake = await startFake();
+  const app = createApp({ sarvam: createSarvam({ key: 'k', base: fake.base }) });
+  const host = await listen(app);
+  t.after(() => { fake.close(); app.closeAllConnections(); app.close(); });
+  assert.deepEqual(await (await fetch(`http://${host}/api/me`)).json(), { on: false, person: null });
+  assert.equal((await fetch(`http://${host}/login`, { redirect: 'manual' })).status, 404);
+  assert.equal((await fetch(`http://${host}/account`)).status, 200);
+});

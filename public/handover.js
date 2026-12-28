@@ -89,6 +89,9 @@ export function splitDraft(text) {
 
 export const withNames = (text, { name, me }) => text.replaceAll('{name}', () => name || '[name]').replaceAll('{me}', () => me || '[your name]');
 
+/** Puts a person's own sign-off in place of the draft's closing word and name, once both have arrived. */
+export const withSignOff = (body, signOff) => (signOff ? body.replace(/\n(?:[^\n.!?।]{1,40},\n+)?\{me\}\s*$/, () => `\n${signOff}`) : body);
+
 /** A note or list as plain text, for the clipboard or a chat. */
 export const noteText = ({ title, as, lines }) => [title, ...lines.map((line) => (as === 'list' ? `- ${line}` : line))].filter(Boolean).join('\n');
 

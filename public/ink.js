@@ -15,6 +15,12 @@ function dateDigits(text, cells) {
   if (!month || ![6, 8].includes(cells)) return null;
   return [...d.padStart(2, '0'), ...String(month).padStart(2, '0'), ...y.slice(cells === 6 ? 2 : 0)];
 }
+const ID_LABEL = /aadha|आधार|\bpan\b|passport|account|\ba\/c|ifsc|खाता|card|voter|licen[cs]e/i;
+const PHONE_LABEL = /phone|mobile|contact|whatsapp|\btel|फ़?ोन|मोबाइल/i;
+const LONG_NUMBER = /\p{Nd}(?:[\s.\-/]?\p{Nd}){8}/u; // nine digits or more, in any script
+const ID_SHAPE = /\b(?:[a-z]{5}\d{4}[a-z]|[a-z]{1,3}\d{7})\b/i; // PAN, voter ID, passport
+/** ID, bank and card numbers, which are left out of the copy an account keeps. When in doubt it is left out. */
+export const isPrivate = ({ kind, label }, value) => kind === 'id' || ID_LABEL.test(label) || ID_SHAPE.test(value) || (LONG_NUMBER.test(value) && !PHONE_LABEL.test(label));
 
 /** One letter for each small square, or null when there are more letters than squares. */
 export function combLetters(text, cells) {

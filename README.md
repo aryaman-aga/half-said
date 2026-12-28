@@ -75,11 +75,12 @@ Speak in Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, T
 
 ## What happens to your data
 
-- The photo of the **blank** form goes to Sarvam. Its docs say uploads can be kept for 45 days. The filled page never leaves your browser.
+- The photo of the **blank** form goes to Sarvam. Its docs say uploads can be kept for 45 days. The filled page never goes to Sarvam.
 - The photo of a **letter** you received goes to Sarvam in the same way, with everything printed on it. Cover any number you do not want to share.
-- What you **type** into a blank never leaves your browser.
+- Without signing in, what you **type** into a blank never leaves your browser and nothing is saved.
+- If you sign in with Google, your account keeps the emails and forms you finish. **ID, bank and card numbers you add are left out of saved forms**, but a number you say in an email is saved with it. You can delete them, or the whole account, at any time.
 - What you **say** goes to Sarvam as sound. Before a language model sees the words, numbers of 6 digits or more are swapped for placeholders. If you pause inside a long number, its first few digits can still get through, so type those instead.
-- The server writes nothing to disk.
+- What you say is never saved or logged.
 
 ## Tests
 

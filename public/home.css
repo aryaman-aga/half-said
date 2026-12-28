@@ -2,14 +2,15 @@
 :root { --side: clamp(1rem, 4vw, 3.5rem); --gap: clamp(1.5rem, 4vw, 4rem); }
 body { color: var(--on-mat); overflow-x: clip; }
 .defs { position: absolute; }
-header { padding: 1rem var(--side); }
+header { display: flex; align-items: center; justify-content: space-between; padding: 1rem var(--side); }
+header a { color: inherit; }
 section:not(.hero) { padding: clamp(3rem, 6vw, 5rem) var(--side) 0; }
 h2 { margin-bottom: 1.5rem; font-size: clamp(1.75rem, 3.2vw, 2.5rem); font-weight: 700; font-stretch: 80%; }
 .paper-button { background: var(--paper); color: var(--print); }
 .paper-button:hover { background: #fff; }
 
 /* one spoken sentence, and the papers it fills */
-.hero { display: grid; grid-template: 1fr auto / minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 1.5rem var(--gap); min-height: calc(100svh - 4.5rem); }
+.hero { overflow-x: clip; display: grid; grid-template: 1fr auto / minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 1.5rem var(--gap); min-height: calc(100svh - 4.5rem); }
 .pitch { padding-left: var(--side); display: grid; gap: 1.5rem; }
 h1, h2, h3 { font-family: "Anek Devanagari", "Stand-in narrow", var(--print-face); }
 h1 { font-size: clamp(3rem, 7vw, 6.5rem); font-weight: 700; font-stretch: 75%; line-height: .92; letter-spacing: -.01em; }

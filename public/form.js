@@ -2,7 +2,8 @@
 import { desk, download, isLocked, isTyped, make, refresh, stageOf, stamp, tell, type, unstamp, valueOf } from './desk.js';
 import { findBlanks } from './blanks.js';
 import { onePagePdf } from './handover.js';
-import { drawAnswers, isTicked } from './ink.js';
+import { drawAnswers, isPrivate, isTicked } from './ink.js';
+import { hasAccount, keepCopy } from './me.js';
 import { greyOf, jpegOf, loadPhoto, numbered, straighten } from './page.js';
 import { think } from './umm.js';
 
@@ -16,6 +17,7 @@ let blanks = [];
 let state = 'none'; // none, reading, ready, failed
 let checked = new Set(); // names and ticks a person confirmed, as "number:value"
 let pdf = null;
+let count = 1; // which form of this visit it is
 let editing = null; // the blank whose box is open
 let opened = ''; // its answer when the box opened
 let isSkipping = false; // they chose to leave required blanks empty
@@ -101,6 +103,7 @@ function restart() {
   tell({ type: 'clear' });
   page = null;
   pdf = null;
+  count++;
   blanks = [];
   state = 'none';
   checked = new Set();
@@ -156,13 +159,24 @@ async function approve() {
   if (missing().length && !isSkipping) { isSkipping = true; return paintForm(); }
   $('#form-ok').disabled = true; // a second press would download it twice
   await document.fonts.ready;
-  const sheet = Object.assign(document.createElement('canvas'), { width: page.width, height: page.height });
-  sheet.getContext('2d').drawImage(page, 0, 0);
-  drawAnswers(sheet.getContext('2d'), blanks, answers('ink'));
-  const jpeg = await new Promise((r) => sheet.toBlob(r, 'image/jpeg', 0.92));
-  pdf = new File([onePagePdf(new Uint8Array(await jpeg.arrayBuffer()), page.width, page.height)], 'filled-form.pdf', { type: 'application/pdf' });
+  pdf = await makePdf(answers('ink'), 0.92);
   download(pdf, pdf.name);
   stamp('form', 'Downloaded filled-form.pdf. Print it, then sign it by hand.');
+  if (!hasAccount()) return;
+  const open = Object.fromEntries(Object.entries(answers('ink')).filter(([n, { value }]) => !isPrivate(fieldOf(Number(n)), value)));
+  const reader = new FileReader();
+  reader.onload = () => keepCopy({ key: `form${count}`, kind: 'form', title: formTitle(), pdf: reader.result.split(',')[1], how: 'Filled' });
+  reader.readAsDataURL(await makePdf(open, 0.7));
+}
+
+const formTitle = () => valueOf('form', fields().find((f) => f.kind === 'name' && valueOf('form', f.n))?.n) || 'no name on it';
+
+async function makePdf(written, quality) {
+  const sheet = Object.assign(document.createElement('canvas'), { width: page.width, height: page.height });
+  sheet.getContext('2d').drawImage(page, 0, 0);
+  drawAnswers(sheet.getContext('2d'), blanks, written);
+  const jpeg = await new Promise((r) => sheet.toBlob(r, 'image/jpeg', quality));
+  return new File([onePagePdf(new Uint8Array(await jpeg.arrayBuffer()), page.width, page.height)], 'filled-form.pdf', { type: 'application/pdf' });
 }
 
 const answers = (stage) => Object.fromEntries(blanks.map(({ n }) => [n, { value: valueOf('form', n), stage: stage ?? stageOf('form', n) ?? 'ink' }]));

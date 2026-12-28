@@ -15,7 +15,10 @@ export class SarvamError extends Error {
   }
 }
 
-export function createSarvam({ key, base = 'https://api.sarvam.ai', pollMs = 1000 }) {
+const tokensIn = (usage) => (usage?.prompt_tokens ?? usage?.input_tokens ?? 0) + (usage?.completion_tokens ?? usage?.output_tokens ?? 0);
+
+/** `count` is told the tokens of each finished call. An answer cut short by a newer one never says how many it used. */
+export function createSarvam({ key, base = 'https://api.sarvam.ai', pollMs = 1000, count = () => {} }) {
   async function call(what, path, { json, form, signal } = {}) {
     const res = await fetch(base + path, {
       method: json || form ? 'POST' : 'GET',
@@ -31,10 +34,13 @@ export function createSarvam({ key, base = 'https://api.sarvam.ai', pollMs = 100
   }
 
   return {
+    /** The same calls, counted for one visitor. */
+    countedBy: (count) => createSarvam({ key, base, pollMs, count }),
+
     /** Sarvam 105B: yields the answer in pieces. Used for readings and email drafts. */
     async *write(messages, { maxTokens = 1000, temperature = 0 } = {}, signal) {
       const res = await call('chat', '/v2/chat/completions', {
-        json: { model: 'sarvam-105b-conversations', messages, stream: true, max_tokens: maxTokens, temperature },
+        json: { model: 'sarvam-105b-conversations', messages, stream: true, stream_options: { include_usage: true }, max_tokens: maxTokens, temperature },
         signal,
       });
       const decoder = new TextDecoder();
@@ -47,7 +53,9 @@ export function createSarvam({ key, base = 'https://api.sarvam.ai', pollMs = 100
           if (!line.startsWith('data:')) continue;
           const data = line.slice(5).trim();
           if (data === '[DONE]') return;
-          const choice = JSON.parse(data).choices?.[0];
+          const { choices, usage } = JSON.parse(data);
+          if (usage) count(tokensIn(usage));
+          const choice = choices?.[0];
           if (choice?.delta?.content) yield choice.delta.content;
           if (choice?.finish_reason === 'length') throw new SarvamError('chat, cut off for length,');
         }
@@ -60,7 +68,9 @@ export function createSarvam({ key, base = 'https://api.sarvam.ai', pollMs = 100
         json: { model: 'gemma4', messages, max_tokens: 4000, temperature: 0 },
         signal,
       });
-      return (await res.json()).choices?.[0]?.message?.content ?? '';
+      const { choices, usage } = await res.json();
+      count(tokensIn(usage));
+      return choices?.[0]?.message?.content ?? '';
     },
 
     /** Sarvam Vision: all the print on a page, in reading order. */
@@ -85,7 +95,8 @@ export function createSarvam({ key, base = 'https://api.sarvam.ai', pollMs = 100
     /** Clef: a probability for each yes or no question about a picture. */
     async decide(state, questions, images, signal) {
       const res = await call('doubt check', '/v2/systemone', { json: { model: 'clef', state, questions, images }, signal });
-      const { answers } = await res.json();
+      const { answers, usage } = await res.json();
+      count(tokensIn(usage));
       return Object.fromEntries(Object.entries(answers).map(([id, a]) => [id, a.noul]));
     },
 

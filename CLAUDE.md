@@ -18,6 +18,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Four faults a cold judge found (28 Dec) | all fixed, in the app and with tests. On real models: an allergy lands on the form 10 of 10, typed. The rest of a name correction now reaches the letter 2 of 2, though the letter keeps what it takes back too, see Gotchas |
 | Independent review (24 Dec) | 15 problems found, all fixed. Server fixes have tests, browser fixes were checked by hand or by reading |
 | Tested with a real Sarvam key | **yes, by typing (25 Dec).** In the app: sample form read in 3.2 s, then form, email and calendar filled from one sentence, the email 3.1 s before it ended. `npm run check` passes. 105B readings take 0.1 to 0.2 s. 47 everyday sentences, some tried twice: 62 of 67 tries right. **26 Dec:** single tick sentences 24 of 24, corrections after a pause 10 of 12 (food all right, the misses were gender and bus) |
+| Accounts (28 Dec) | built: Google sign-in, past emails and forms, sign-off, usage, pricing. Tested with a real local Postgres, a stand-in Google and a stand-in Sarvam. Joined with the five-people, letter and "New email" work the same day, and tried again in the browser with stand-ins. **Not tried:** a real sign-in with Google and Neon. Its three settings are on Render |
 | Lists and notes | **hidden (25 Dec)**: they failed 4 runs out of 4 on real 105B. The code and its tests are still there |
 | Nine more languages (28 Dec) | Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu. On real models, spoken by Bulbul: form and email to the right person 7 of 9 (both misses were misheard names), letters 17 of 18. Mid-sentence corrections, typed: 18 of 18. With a second sentence after a pause, typed once each: Tamil right, but "my" became "your" in Telugu and Marathi, and Bengali added a sentence. **No real speaker has tried them**, and calendar dates, ticks and pauses were not tried in them |
 | Phone screen redesigned (28 Dec) | captions, a language menu at the top, New email. Checked in the built-in browser at 320, 390, 1024 and 1280 px with a stand-in microphone. Used on an iPhone by the user the same day |
@@ -54,12 +55,15 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | `server/letter.js` | what is asked about a photographed letter, and what code checks in the answer. Pure functions |
 | `server/numbers.js` | hides long numbers from language models. Pure functions |
 | `server/sarvam.js` | the Sarvam calls |
+| `server/accounts.js` | signing in with Google, saved papers, usage, and the database tables |
 | `server/index.js` | page files, the desk socket, the queue, spending limits |
 | `public/index.html`, `home.css`, `home.js` | the front page |
 | `scripts/build-front.js` | copies the front page to `front/` for its own address, with its buttons opening the waiting page |
 | `public/desk.html`, `style.css`, `app.js` | the desk and the talking strip |
 | `public/which.js` | which of the four pages this is, from its address (`/form`, `/email`, `/date` or `/reply`, all `desk.html`), set before anything is drawn |
-| `public/wake.js`, `waking.html`, `waking.js` | wake the sleeping app, and the page that waits for it, copied to `/form/`, `/email/`, `/date/` and `/reply/` on the separate front page |
+| `public/wake.js`, `waking.html`, `waking.js` | wake the sleeping app, and the page that waits for it, copied to `/form/`, `/email/`, `/date/`, `/reply/` and `/account/` on the separate front page |
+| `public/account.html`, `account.css`, `account.js` | the account page: past papers, sign-off, usage, pricing |
+| `public/me.js` | who is signed in, and sending their account a copy of a finished paper |
 | `public/base.css` | colours, type and buttons for both pages |
 | `public/desk.js` | what is on the desk now, shared by the screens |
 | `public/cards.js`, `form.js` | emails and dates (and the hidden lists and notes); the paper form |
@@ -74,10 +78,10 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 1. **Nothing is sent by the app.** Approving hands a finished draft to the person's own mail, calendar or printer.
 2. **Never fill a signature, photo, thumbprint or office-use area.**
 3. **Every name that was heard, not typed, is flagged "check spelling"** and blocks approving the form until tapped.
-4. **Anything typed into a blank stays in the browser.** ID, bank and card boxes ask to be typed. If a long number is spoken, it is held back until it ends, then swapped for a placeholder before a language model sees it.
-5. **The filled page is never uploaded.** Only the blank form photo goes to Sarvam.
-6. **Nothing is written to disk**, and no transcript text goes into logs.
-7. **The Sarvam key lives only in `.env`** on the server.
+4. **Anything typed into a blank stays in the browser, unless they sign in** (rule 6). ID, bank and card boxes ask to be typed. If a long number is spoken, it is held back until it ends, then swapped for a placeholder before a language model sees it.
+5. **The filled page never goes to Sarvam.** Only the blank form photo does.
+6. **Signed out, nothing is saved.** Signed in, the account keeps finished emails, and filled forms **without ID, bank and card numbers** (`isPrivate`). No transcript or paper text ever goes into logs.
+7. **The Sarvam key, the Google secret and the database address live only in `.env`** and in Render's settings.
 8. **Never look like an official Sarvam product**, and never claim to be the first.
 
 ## Decisions
@@ -127,7 +131,12 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **"Started 0.5 s before you finished" stays, but quiet.** It shows judges the main idea and helps nobody else.
 - **A second form starts empty.** Only words said while no form was on the desk are read again for a new one.
 - **`public/preview.jpg` is the picture shown when the link is shared.** It is a screenshot of the hero at 1200 by 630. Take it again if the hero changes.
-- **Hosted on Render's free plan in Singapore.** Every push to `main` goes live by itself. Settings live in Render, not in the repo: `SARVAM_API_KEY`, `TRUST_PROXY=1`, `MAX_TALKS_PER_DAY=60`, `MAX_FORMS_PER_DAY=40`.
+- **History is online, not in the browser** (the user's choice, 28 Dec), so rules 4 to 6 changed. The database is Neon: free with no time limit. Render's own free one ends after 30 days.
+- **Signing in is optional and off without its settings.** Judges can use everything without it, and the app keeps working when the database is down.
+- **Google's server flow, not its button script.** No outside script runs on our pages, so the CSP stays as it was.
+- **Saved emails say "Opened in Gmail", never "Sent".** The app cannot see whether Send was pressed.
+- **Prices are ideas, nothing is charged.** Measured on 27 Dec with nothing cached: an email about ₹0.06 of models, a form ₹0.79. With talking and GST, about ₹0.36 and ₹2.32. Limits per plan are not built.
+- **Hosted on Render's free plan in Singapore.** Every push to `main` goes live by itself. Settings live in Render, not in the repo: `SARVAM_API_KEY`, `TRUST_PROXY=1`, `MAX_TALKS_PER_DAY=60`, `MAX_FORMS_PER_DAY=40`, and for accounts `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
 - **The front page also has its own free Render static site, https://halfsaid.onrender.com, which never sleeps. That is the link to share.** Build command `node scripts/build-front.js`, publish folder `front`. It wakes the app while people read. A button pressed too soon opens a waiting page, which goes on to the app by itself.
 - **The app does not ping itself to stay awake.** Render's acceptable use policy bans getting around usage limits, and staying awake all month would use 744 of the 750 free hours that all the user's Render apps share.
 
@@ -135,6 +144,11 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 
 - **Render's free plan sleeps after 15 quiet minutes**, takes up to a minute to wake (14.5 s the one time it was timed), and waking or deploying sets the daily limits back to zero, because they are counted in memory.
 - **A Render update can hang, and the app is down while it does.** On 27 Dec it sat at "Deploying..." for 7 minutes, before running any of our code. Cancelling it and choosing Manual Deploy, "Deploy latest commit" fixed it in 33 s. So after every push, check that the app itself answers, not only the front page.
+- **After "New email" the papers are numbered from 1 again,** so `keepCopy` puts `desk.round` in the key. Without it, the next email replaced the last one in the account.
+- **A number said in an email is saved with it.** Only forms leave out ID, bank and card numbers, so never promise it for emails.
+- **The tokens on the account page are a little low.** A reading cut short by a newer one never says how many it used.
+- **`isPrivate` leaves out too much on purpose:** any number of nine digits or more, unless the label says phone. What was already written on the photographed paper cannot be left out, and the sign-in page says so.
+- **A saved sign-off replaces the draft's last line and name** (`withSignOff`), so the prompt must keep ending emails with a closing word, a comma and `{me}`.
 - **Reading a form is as slow as Sarvam's Document AI is that day:** 3.2 s in all on 25 Dec, 13.7 s on 26 Dec, when Document AI alone took 8 to 9 s. After 15 s Gemma goes on without the print. People can talk meanwhile.
 - **A sleeping app holds a picture request until it is awake.** Asked for before the front page has loaded, that kept the browser calling the page unfinished, so `wake` starts on `load`.
 - **The connection takes about half a second to open on the live site.** `tell` holds messages until then. It used to drop them, so a quick tap on "Use a sample form" waited forever. Localhost hides this.
