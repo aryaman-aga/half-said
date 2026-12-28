@@ -819,6 +819,27 @@ test('a subject the reading cut short is taken from their own words', async (t) 
   }
 });
 
+test('a subject said plainly is the subject, whatever the reading makes of it', async (t) => {
+  const words = 'I have to send this email to Devi. Subject is a quick update. How are you doing?';
+  for (const answer of ['mail1.about=How are you doing?', 'mail1.about=a quick update. How are you doing?\nmail1.subject=Catching up', 'mail1.about=Subject is a quick update. How are you doing?\nmail1.subject=a quick update']) {
+    const { value } = await saysInTurn(t, [[words, `mail1.to=Devi\n${answer}`]]);
+    assert.equal(value('mail1', 'subject'), 'a quick update', answer);
+    assert.equal(value('mail1', 'about'), 'How are you doing?', answer);
+  }
+});
+
+test('a subject said after a pause is not added to the message', async (t) => {
+  const { value } = await saysInTurn(t, [['Email Devi that I will be late.', 'mail1.to=Devi\nmail1.about=I will be late'], ['Subject is running late.', 'mail1.about=running late']]);
+  assert.equal(value('mail1', 'subject'), 'running late');
+  assert.equal(value('mail1', 'about'), 'I will be late');
+});
+
+test('"Thanks, Arman" after a pause signs the email and stays out of the message', async (t) => {
+  const { value } = await saysInTurn(t, [['Email Devi that I will be late.', 'mail1.to=Devi\nmail1.about=I will be late'], ['Just ping me. Thanks, Arman.', 'mail1.about=Just ping me. Thanks, Arman.']]);
+  assert.equal(value('mail1', 'about'), 'I will be late. Just ping me.');
+  assert.equal(value('mail1', 'me'), 'Arman');
+});
+
 test('a subject nobody said is left out', async (t) => {
   const { value } = await saysInTurn(t, [['Rahul ko email karo ki iPhone 17 lena hai.', 'mail1.to=Rahul\nmail1.about=iPhone 17 lena hai\nmail1.subject=Birthday party']]);
   assert.equal(value('mail1', 'about'), 'iPhone 17 lena hai');

@@ -20,9 +20,12 @@ export async function whoIsIt() {
   refresh();
 }
 
-/** `key` is the paper's name on this desk: finishing the same one again replaces its copy. */
+/** `key` is the paper's name on this desk: finishing the same one again replaces its copy. Says whether it was kept. */
 export async function keepCopy({ key, ...paper }) {
-  if (!isSignedIn) return;
+  if (!isSignedIn) return false;
   const isKept = await fetch('/api/papers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: `${visit}-${desk.round}-${key}`, ...paper }) }).then((r) => r.ok, () => false);
-  line.querySelector('[role=status]').textContent = isKept ? 'Saved to your account.' : 'This could not be saved to your account.';
+  const status = line.querySelector('[role=status]');
+  status.textContent = isKept ? 'Saved to your account' : 'This could not be saved to your account. Try again.';
+  if (isKept) setTimeout(() => { status.textContent = ''; }, 4000);
+  return isKept;
 }

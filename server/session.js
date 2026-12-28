@@ -442,11 +442,11 @@ export class Session {
     }
     for (const [id, paper] of Object.entries(this.#shown.papers)) {
       if (paper.kind !== 'mail' || paper.dropped || paper.locked || paper.hand.includes('body')) continue;
-      const { about, attach, language } = paper.blanks;
-      const used = [about, attach, language].filter(Boolean);
+      const { about, subject, attach, language } = paper.blanks;
+      const used = [about, subject, attach, language].filter(Boolean);
       if (!(about || attach) || (used.some((b) => b.stage === 'pencil') && !this.#maySketch(id, paper.blanks))) continue;
       const key = JSON.stringify([this.#letter?.about, ...used.map((b) => b.value.replace(/[\s.,।]+/g, ' ').trim())]); // a full stop is no reason to write it again
-      if (this.#drafts.get(id)?.key !== key) this.#draft(id, key, { about: about?.value, to: paper.blanks.to?.value, attach: Boolean(attach), language: language?.value, letter: this.#letter });
+      if (this.#drafts.get(id)?.key !== key) this.#draft(id, key, { about: about?.value, to: paper.blanks.to?.value, subject: subject?.value, attach: Boolean(attach), language: language?.value, letter: this.#letter });
     }
   }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { asHeard, closing, isMyself, latin, soundsSame, speaking, withoutGreeting } from '../server/names.js';
+import { asHeard, closing, isMyself, latin, namedSubject, soundsSame, speaking, withoutGreeting, withoutThisSide } from '../server/names.js';
 
 const heard = (value, words, desk = { papers: {} }) => { const c = asHeard({ id: 'mail1', blank: 'to', value }, { desk, words }); return `${c.blank}=${c.value}`; };
 
@@ -75,4 +75,24 @@ test('a greeting said out loud is left to the letter, which has its own', () => 
   ];
   for (const [said, to, left] of cases) assert.equal(withoutGreeting(said, to), left);
   assert.equal(withoutGreeting('Hi Rahul, kal aana.'), 'Hi Rahul, kal aana.');
+});
+
+test('a short subject said as a sentence of its own is the subject, and not part of the message', () => {
+  for (const [words, subject, rest] of [
+    ['Subject is a quick update. Hi Devi, how are you doing?', 'a quick update', 'Hi Devi, how are you doing?'],
+    ['Email Devi. The subject of the email is the newspaper. It did not come.', 'the newspaper', 'Email Devi. It did not come.'],
+    ['सब्जेक्ट है छुट्टी। मैं कल नहीं आऊँगी।', 'छुट्टी', 'मैं कल नहीं आऊँगी।'],
+    ['email ka subject hai school fees.', 'school fees', ''],
+  ]) assert.deepEqual(namedSubject(words), { subject, rest }, words);
+  for (const words of ['Subject hai ki paise bhej de.', 'Maths is a hard subject. Is he fine?', 'His favourite subject is maths.', 'Subject is a quick']) assert.equal(namedSubject(words).subject, undefined, words);
+});
+
+test('"Aryaman this side", heard well or badly, is not something to tell the reader', () => {
+  for (const words of ['I am on this side.', 'Aryaman this side.', 'Harman is on this side.', "I'm this side."]) assert.equal(withoutThisSide(`How are you? ${words} Let us meet.`), 'How are you? Let us meet.', words);
+  for (const words of ['Come this side.', 'The gate is on this side.', 'Please sit on this side.', 'I am on this side of the road.']) assert.equal(withoutThisSide(words), words);
+});
+
+test('"Thanks, Arman" signs an email to someone else, and thanks Arman in an email to him', () => {
+  assert.deepEqual(closing('Just ping me. Thanks, Arman.', 'Devi'), { said: 'Just ping me.', me: 'Arman' });
+  for (const [words, to] of [['Just ping me. Thanks, Devi.', 'Devi'], ['Come at 5. Thank you, Ravi sir.', 'रवि सर'], ['Just ping me. Thanks, Arman.'], ['Thanks, Arman sent it.', 'Devi'], ['Come at 5. Thanks, Bye.', 'Devi']]) assert.deepEqual(closing(words, to), { said: words, me: undefined }, words);
 });

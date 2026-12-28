@@ -59,10 +59,13 @@ const SIGNED = [
   `${SENTENCE}${MY_NAME}(${CAPITALS})${THANKS}[.!।]?$`, // with no "regards", only as the last thing they say
 ].map((pattern) => new RegExp(pattern));
 
+const THANKED = /(?:^|(?<=[.!?।])\s*)[Tt]hank(?:s| you)(?: a lot| so much)?[\s,]+((?!Thank|Bye|Regards|And|Again|For|So|I\b)[A-Z][^\s.,!?।]*(?:\s[A-Z][^\s.,!?।]*)?)[.!।]?$/;
 /** "Your Jaju Aryan." closes a letter. It names the writer, and is not something to tell the reader. Saaras writes names with a capital.
- *  Talk may go on after it, theirs or the room's. */
-export function closing(words) {
-  const [end, me] = SIGNED.map((pattern) => pattern.exec(words.trim())).find(Boolean) ?? [];
+ *  Talk may go on after it, theirs or the room's. "Thanks, Arman" does the same, unless the letter is `to` Arman. */
+export function closing(words, to) {
+  const thanked = to ? THANKED.exec(words.trim()) : null;
+  const isReader = thanked && thanked[1].split(' ').some((part) => to.split(' ').some((name) => soundsSame(part, name)));
+  const [end, me] = SIGNED.map((pattern) => pattern.exec(words.trim())).find(Boolean) ?? (isReader ? null : thanked) ?? [];
   return { said: end ? words.trim().replace(end, ' ').trim() : words.trim(), me: me && (HINDI.test(me) ? inEnglish(me.trim()) : me.trim()) };
 }
 
@@ -104,6 +107,18 @@ export function withoutGreeting(about, to = '') {
     return !n || AFTER_OTHERS.test(words[n]?.trim() ?? '') && !/[,।!?]\s*$/.test(words[n - 1]) ? all : start + words.slice(n).join('');
   });
 }
+
+const NAMED_SUBJECT = /(^|[.!?।]\s+)(?:(?:and|aur|और|my|the)\s+)*(?:(?:mere\s+|मेरे\s+)?(?:e-?mail|mail|ईमेल|मेल)\s+(?:ka|का)\s+)?(?:subject|सब्जेक्ट|विषय)(?:\s+line)?(?:\s+(?:of|for)\s+(?:the|this|my)\s+(?:e-?mail|mail))?\s+(?:is|इज|hai|है)[\s,:]+(?!(?:ki|कि|की|that)\s)([^.!?।]+)(?:[.!?।]+(?:\s+|$))/iu;
+/** "Subject is a quick update." is the subject. A long one, or "subject hai ki...", is part of what they want said, see `withSubject`. */
+export function namedSubject(words) {
+  const [all, start, subject] = NAMED_SUBJECT.exec(words) ?? [];
+  if (!all || subject.trim().split(/\s+/).length > 8) return { rest: words };
+  return { subject: subject.trim(), rest: words.replace(all, start).trim() };
+}
+
+const THIS_SIDE = /(^|[.!?।]\s+)(?:(?:i am|i'm|it's|this is)(?:\s+on)?|(?:(?:i am|i'm|it's|this is)\s+)?(?!(?:come|sit|stand|look|keep|put|turn|move|go|stay|park|please|the|my|your|our|his|her|their|it|he|she|they|we|you|that|everyone)\s)[^\s.!?,।]+(?:\s+[^\s.!?,।]+)?(?:\s+is(?:\s+on)?)?)\s+this side(?:[.!?।]+(?:\s+|$)|$)/giu;
+/** "Aryaman this side" says who is speaking. The microphone made it "I am on this side", and the letter told the reader so. */
+export const withoutThisSide = (about) => about.replace(THIS_SIDE, '$1').trim();
 
 const HINDI = /[\u0900-\u097f]/;
 const inEnglish = (name) => latin(name).replace(/(?<!\S)[a-z]/g, (letter) => letter.toUpperCase());

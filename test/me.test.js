@@ -16,7 +16,7 @@ test('after "New email" the next email is kept beside the last one, not in its p
   const { keepCopy, whoIsIt } = await import('../public/me.js');
   connect({ onMessage() {}, onSound() {}, onLost() {} });
   await whoIsIt();
-  await keepCopy({ key: 'mail1' });
+  assert.equal(await keepCopy({ key: 'mail1' }), true, 'says it was kept');
   await keepCopy({ key: 'mail1' });
   socket.onmessage({ data: '{"type":"fresh"}' });
   await keepCopy({ key: 'mail1' });

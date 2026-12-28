@@ -67,3 +67,7 @@ else document.fonts.ready.then(play);
 const buttons = document.querySelectorAll('a[href$="/"]:not(.brand)'); // only that copy's links end in a slash
 const direct = () => { for (const button of buttons) button.href = APP + button.getAttribute('href').slice(0, -1); };
 if (buttons.length) addEventListener('load', () => wake(direct)); // any sooner, and the browser calls this page unfinished until the app is up
+
+// On its own address the front page cannot tell who is signed in.
+const account = $('header a[href=account]');
+if (account) fetch('/api/me').then((r) => r.json()).then(({ person }) => { if (person) account.textContent = 'Your account'; }).catch(() => {});

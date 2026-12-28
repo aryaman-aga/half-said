@@ -1,6 +1,6 @@
 // The papers on the desk, and every rule about what speech may change. Pure functions, no network.
 import { isTicked } from '../public/ink.js';
-import { closing, plain, RESPECTFUL, sound, soundsSame } from './names.js';
+import { closing, namedSubject, plain, RESPECTFUL, sound, soundsSame } from './names.js';
 
 const BLANKS = {
   mail: ['to', 'address', 'about', 'subject', 'attach', 'language', 'me'], // `withSubject` makes the subject part of the message
@@ -193,8 +193,14 @@ function besidesTheName(words, names) {
  *  The real model often begins a new email there, takes a meeting in the message for a calendar entry, or writes only the newest
  *  words as the message. So code decides, and adds their own words to what the message already says. The letter sorts out corrections. */
 export function goOn(base, changes, words) {
-  const { said, me } = closing(words);
-  changes = withSubject(changes, words);
+  const { subject, rest: spoken } = namedSubject(words);
+  const { said, me } = closing(spoken, changes.findLast((change) => change.blank === 'to')?.value ?? base.papers[openLetter(base)]?.blanks.to?.value);
+  if (subject) {
+    const isSubject = (text) => plain(text) === plain(subject);
+    changes = changes.filter((change) => change.blank !== 'subject').map((change) => (change.blank !== 'about' ? change
+      : { ...change, value: namedSubject(change.value).rest.split(/(?<=[.!?।])\s+/).filter((sentence) => !isSubject(sentence)).join(' ') })).filter((change) => change.blank !== 'about' || change.value);
+  }
+  changes = withSubject(changes, spoken);
   if (openLetter(base)) changes = changes.filter((change) => change.blank !== 'to' || (!asksReader(words) && isAddressed(words, change.value)));
   const open = openMails(base);
   const isFor = ({ blanks, hand }, name) => !name || (blanks.to ? isPart(blanks.to.value, name) || isPart(name, blanks.to.value) : !hand.includes('to'));
@@ -215,10 +221,13 @@ export function goOn(base, changes, words) {
   const signed = me && (letter ?? all.findLast((c) => c.id?.startsWith('mail'))?.id ?? open.at(-1)?.[0]);
   if (signed) asked.push({ id: signed, blank: 'me', value: me });
 
-  const isOnlyMessage = asked.every((c) => c.id === letter && (['about', 'me'].includes(c.blank) || plain(base.papers[c.id]?.blanks[c.blank]?.value ?? '') === plain(c.value)));
+  const titled = subject && (letter ?? all.findLast((c) => c.id?.startsWith('mail'))?.id ?? open.at(-1)?.[0]);
+  if (titled) asked.push({ id: titled, blank: 'subject', value: subject });
+
+  const isOnlyMessage = asked.every((c) => c.id === letter && (['about', 'subject', 'me'].includes(c.blank) || plain(base.papers[c.id]?.blanks[c.blank]?.value ?? '') === plain(c.value)));
   const old = base.papers[letter]?.blanks.to?.value;
   const to = asked.findLast((c) => c.id === letter && c.blank === 'to')?.value;
-  const isRenamed = old && to && message(letter) && plain(old) !== plain(to) && asked.every((c) => c.id === letter && ['to', 'about', 'me'].includes(c.blank));
+  const isRenamed = old && to && message(letter) && plain(old) !== plain(to) && asked.every((c) => c.id === letter && ['to', 'about', 'subject', 'me'].includes(c.blank));
   const rest = isRenamed && besidesTheName(said, [old, to]);
   if (rest && !asked.some((c) => c.blank === 'about')) asked.push({ id: letter, blank: 'about', value: rest });
   const isOld = (text, before) => plain(before).endsWith(plain(text.replace(/^…/, '')));

@@ -4,6 +4,7 @@ import { gmailLink } from './handover.js';
 
 const $ = (selector) => document.querySelector(selector);
 const number = new Intl.NumberFormat('en-IN');
+const month = new Intl.DateTimeFormat('en-IN', { month: 'long', timeZone: 'Asia/Kolkata' }); // the month the server counts in
 const day = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 const DOWN = 'Your account cannot be reached right now. Try again in a minute.';
 
@@ -28,8 +29,11 @@ function sure(button, question, run) {
 function row(paper) {
   const item = $(`#${paper.kind}-row`).content.firstElementChild.cloneNode(true);
   const isForm = paper.kind === 'form';
-  item.querySelector('b').textContent = isForm ? `Form: ${paper.title}` : `${paper.subject || 'Email'}${paper.to ? `, to ${paper.to}` : ''}`;
-  item.querySelector('summary span').textContent = `${paper.how}, ${day.format(new Date(paper.saved))}`;
+  item.querySelector('b').textContent = (isForm ? paper.title : paper.subject) || (isForm ? 'Form' : 'No subject');
+  item.querySelector('.what > span').textContent = isForm ? 'Form, filled' : `Email${paper.to ? ` to ${paper.to}` : ''}. ${paper.how ?? ''}`;
+  const time = item.querySelector('time');
+  time.dateTime = paper.saved;
+  time.textContent = day.format(new Date(paper.saved));
   const link = item.querySelector('a');
   if (isForm) link.href = `/api/papers/${paper.id}`;
   else {
@@ -49,22 +53,27 @@ function row(paper) {
 
 function showInside(person, { papers, usage }) {
   $('#email').textContent = person.email;
+  $('#owner').textContent = person.name || person.email;
+  $('#usage-title').textContent = `${month.format(new Date())} so far`;
   $('#papers').replaceChildren(...papers.map(row));
   $('#none').hidden = papers.length > 0;
   $('#most').hidden = papers.length < 30;
-  const used = { Forms: usage.forms, Emails: usage.emails, 'Minutes talked': Math.ceil(usage.seconds / 60), 'Sarvam tokens': usage.tokens };
-  $('#usage').replaceChildren(...Object.entries(used).flatMap(([what, n]) => [make('dt', { textContent: what }), make('dd', { textContent: number.format(n) })]));
+  const used = { Forms: usage.forms, Emails: usage.emails, 'Minutes talked': Math.ceil(usage.seconds / 60), 'Sarvam tokens': usage.tokens, 'To pay': '₹0' };
+  $('#usage').replaceChildren(...Object.entries(used).flatMap(([what, n]) => [make('dt', { textContent: what }), make('dd', { textContent: typeof n === 'number' ? number.format(n) : n })]));
   const { name, signOff } = $('#ending').elements;
   name.value = person.name;
   signOff.value = person.signOff;
-  for (const id of ['#inside', '#who', '#end']) $(id).hidden = false;
+  for (const id of ['#inside', '#logout', '#end']) $(id).hidden = false;
 }
 
 $('#ending').oninput = () => { $('#saved').textContent = ''; };
 $('#ending').onsubmit = async (e) => {
   e.preventDefault();
   const { name, signOff } = e.target.elements;
-  if (await ask('/api/me', 'PUT', { name: name.value, signOff: signOff.value })) $('#saved').textContent = 'Saved. Your next email ends this way.';
+  if (await ask('/api/me', 'PUT', { name: name.value, signOff: signOff.value })) {
+    $('#saved').textContent = 'Saved. Your next email ends this way.';
+    $('#owner').textContent = name.value.trim() || $('#email').textContent;
+  }
 };
 $('#logout').onclick = async () => { if (await ask('/logout', 'POST')) location.reload(); };
 sure($('#erase'), 'Delete everything for good?', async () => { if (await ask('/api/me', 'DELETE')) location.reload(); });

@@ -3,7 +3,7 @@ import { addressOf, desk, download, fill, isLocked, isSettled, isTyped, kept, li
 import { calendarFile, calendarLink, gmailLink, mailLink, noteText, splitDraft, whatsAppLink, withGaps, withNames, withSignOff } from './handover.js';
 import { approvedForm, checkForm, hasForm } from './form.js';
 import { think, umm } from './umm.js';
-import { keepCopy } from './me.js';
+import { hasAccount, keepCopy } from './me.js';
 
 const $ = (selector) => document.querySelector(selector);
 const box = $('#cards');
@@ -84,11 +84,19 @@ function setStamp(card, isOn) {
 
 // --- handing a finished paper over ---
 
-function finish(id, how, note) {
+function copyOf(id, how) {
   const { names, to, subject, body } = letterOf(id);
-  stamp(id, note);
-  keepCopy({ key: id, kind: 'email', to: names.name, address: to, subject, body, how });
+  return keepCopy({ key: id, kind: 'email', to: names.name, address: to, subject, body, how });
 }
+
+function finish(id, how, note) {
+  stamp(id, note);
+  copyOf(id, how);
+}
+
+/** Done with it, without opening it anywhere. Before this, an email they only wrote and read was not in their account. */
+async function keepMail(id) { if (await copyOf(id, 'Saved')) stamp(id, 'Saved to your account. It has not been sent.'); }
+
 
 function openGmail(id) {
   const letter = letterOf(id);
@@ -294,8 +302,9 @@ function paintFoot(card, id, kind) {
   const isHeard = to && to === desk.papers[id].blanks.address?.value;
   const note = wait || (needsForm ? '' : !to ? 'No address yet. Say it, type it, or add it before you press Send.' : isHeard ? (isReply() ? 'Check the address against the letter.' : 'Check the address. It was heard, not typed.') : '');
   const isSmall = isThinking(id) && !card.querySelector('.thinking').firstChild; // it is on the empty letter, or down here beside the words
-  foot(card, `${label}|${wait}|${note}|${isFailed}|${isSmall}`, make('p', {}, isSmall && umm(), note), make('div', { className: 'row' },
+  foot(card, `${label}|${wait}|${note}|${isFailed}|${isSmall}|${hasAccount()}`, make('p', {}, isSmall && umm(), note), make('div', { className: 'row' },
     button(label, () => (needsForm ? checkForm() : hasGmail ? openGmail(id) : handOverMail(id)), { disabled: Boolean(wait), className: needsForm ? 'quiet' : '' }), // the form has the main button until it is checked
+    hasAccount() && !needsForm && button('I’m done, save it', () => keepMail(id), { disabled: Boolean(wait), className: 'quiet' }),
     hasGmail && !needsForm && button('Open my mail app', () => handOverMail(id), { disabled: Boolean(wait), className: 'quiet' }),
     isFailed && button('Try again', () => { delete desk.drafts[id]; tell({ type: 'redraft', id }); paint(); }, { className: 'quiet' }), aside));
 }

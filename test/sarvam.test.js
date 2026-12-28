@@ -194,3 +194,9 @@ test('an answer cut off for length is a failure, not a short answer', async (t) 
   const sarvam = createSarvam({ key: 'k', base: `http://127.0.0.1:${http.address().port}` });
   await assert.rejects(async () => { for await (const _ of sarvam.write([])); }, /cut off/);
 });
+
+test('the letter is told the subject they chose, and nothing about one when they chose none', () => {
+  const prompt = (subject) => draftPrompt({ about: 'How are you doing?', to: 'Devi', subject });
+  assert.match(prompt('a quick update').at(-1).content, /SUBJECT:\nA quick update\n/);
+  assert.doesNotMatch(JSON.stringify(prompt()), /SUBJECT/);
+});

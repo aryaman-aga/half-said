@@ -4,15 +4,17 @@
 html { scroll-padding-bottom: calc(var(--talk) + 6rem); } /* clear of the strip and the form's own bar */
 body { min-height: 100dvh; display: flex; flex-direction: column; }
 
-header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 1.25rem; padding: .75rem var(--side) 0; color: var(--on-mat); }
-.language { display: flex; align-items: center; gap: .6rem; }
-.language span { padding-top: .15rem; }
-#language { appearance: none; min-height: 2.75rem; padding: .2rem 2.1rem 0 .85rem; border: 1.5px solid #9fc0b1; border-radius: 4px; background: url("chevron.svg") no-repeat right .8rem center / .75rem; color: inherit; font-weight: 600; cursor: pointer; }
-#language:hover:enabled { background-color: #ffffff1f; }
-#language:disabled { opacity: .7; cursor: default; }
+header { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 0 1.25rem; padding: .75rem var(--side) 0; color: var(--on-mat); }
+/* a label pasted on the mat, like the ones on the papers: what is printed, then the answer in ink */
+.language { --ring: var(--ink); display: flex; align-items: center; min-height: 2.75rem; padding-left: .9rem; background: var(--paper); color: var(--pencil); border-radius: 4px; }
+.language:hover { background: #fff; }
+.language span { padding-top: .2rem; }
+#language { appearance: none; min-height: 2.75rem; padding: .2rem 2.2rem 0 .5rem; border: 0; border-radius: 4px; background: url("chevron.svg") no-repeat right .8rem center / .75rem; color: var(--ink); font-weight: 600; cursor: pointer; }
+#language:disabled { opacity: 1; color: var(--pencil); background-image: none; cursor: default; }
+#me { position: relative; }
+#me [role=status]:not(:empty) { position: absolute; right: 0; top: calc(100% + .4rem); z-index: 3; width: max-content; max-width: 70vw; padding: .4rem .8rem .25rem; background: var(--slip); color: var(--print); border-bottom: 2px solid var(--slip-line); }
 #language option { background: #fff; color: #111; }
 h1 { font-size: inherit; }
-header a:not(.brand) { color: inherit; }
 
 /* One paper in the middle: an email, a date, or a form still being chosen. Once a form is on the desk, its email and dates go beside it. */
 main { flex: 1; display: grid; grid-template-columns: minmax(0, 46rem); justify-content: center; align-items: start; gap: var(--gap); padding: 1rem var(--side) 2rem; }
@@ -237,9 +239,11 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
   #typed { min-height: 2.75rem; }
   #mic { flex: 1; }
   #mic { min-height: 3.25rem; padding-inline: .5rem; white-space: nowrap; }
-  header { grid-template-columns: 1fr auto; }
+  header { grid-template-columns: 1fr auto; row-gap: .6rem; }
   header h1 { white-space: nowrap; }
-  header p { grid-area: 2 / 1 / auto / -1; }
+  header > p { order: 1; }
+  header > #me { order: 0; justify-self: end; }
+  .language { order: 2; justify-self: end; }
   .sheet[data-step=corners] h2 { order: -1; }
 }
 @media (max-width: 21.5rem) { .language span { display: none; } }

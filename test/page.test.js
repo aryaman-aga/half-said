@@ -35,10 +35,10 @@ test('the separate front page opens the live app, and keeps no half-working copy
   execFileSync(process.execPath, ['scripts/build-front.js', out]);
   const page = readFileSync(join(out, 'index.html'), 'utf8');
   const links = [...page.matchAll(/<a class="button[^>]*>/g)].map(([tag]) => tag);
-  assert.equal(links.length, 7);
-  assert.match(page, /<a href="account\/">Sign in<\/a>/);
+  assert.equal(links.length, 8);
+  assert.match(page, /<a class="button on-mat" href="account\/">Sign in<\/a>/);
   assert.match(page.slice(0, page.indexOf('</section>')), /href="form\/"[^]*href="email\/"[^]*href="reply\/"/, 'all three at the top');
-  for (const tag of links) assert.match(tag, /href="(form|email|date|reply)\/">$/, 'in the same tab, to a waiting page of its own');
+  for (const tag of links) assert.match(tag, /href="(form|email|date|reply|account)\/">$/, 'in the same tab, to a waiting page of its own');
   for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg', 'form/index.html', 'email/index.html', 'date/index.html', 'reply/index.html', 'account/index.html', 'sample-letter.svg', 'waking.js', 'wake.js']) assert.ok(existsSync(join(out, file)), file);
   for (const file of ['desk.html', 'account.html', 'account.js']) assert.ok(!existsSync(join(out, file)), file);
   const waiting = readFileSync(join(out, 'email/index.html'), 'utf8');
