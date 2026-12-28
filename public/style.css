@@ -12,7 +12,8 @@ header { display: grid; grid-template-columns: auto 1fr auto auto; align-items: 
 #language { appearance: none; min-height: 2.75rem; padding: .2rem 2.2rem 0 .5rem; border: 0; border-radius: 4px; background: url("chevron.svg") no-repeat right .8rem center / .75rem; color: var(--ink); font-weight: 600; cursor: pointer; }
 #language:disabled { opacity: 1; color: var(--pencil); background-image: none; cursor: default; }
 #me { position: relative; }
-#me [role=status]:not(:empty) { position: absolute; right: 0; top: calc(100% + .4rem); z-index: 3; width: max-content; max-width: 70vw; padding: .4rem .8rem .25rem; background: var(--slip); color: var(--print); border-bottom: 2px solid var(--slip-line); }
+/* on the button itself for a moment, because floating under it, it covered what was said */
+#me [role=status]:not(:empty) { position: absolute; inset: 0; display: grid; place-items: center; padding-top: .2rem; border-radius: 4px; background: var(--slip); color: var(--print); font-weight: 600; pointer-events: none; }
 #language option { background: #fff; color: #111; }
 h1 { font-size: inherit; }
 
@@ -254,4 +255,4 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
   .language { order: 2; justify-self: end; }
   .sheet[data-step=corners] h2 { order: -1; }
 }
-@media (max-width: 21.5rem) { .language span { display: none; } }
+@media (max-width: 21.5rem) { .language span { display: none; } .card:has(.stamp) .early { visibility: hidden; } } /* the stamp would land on it */

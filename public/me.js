@@ -25,7 +25,7 @@ export async function keepCopy({ key, ...paper }) {
   if (!isSignedIn) return false;
   const isKept = await fetch('/api/papers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: `${visit}-${desk.round}-${key}`, ...paper }) }).then((r) => r.ok, () => false);
   const status = line.querySelector('[role=status]');
-  status.textContent = isKept ? 'Saved to your account' : 'This could not be saved to your account. Try again.';
+  status.textContent = isKept ? 'Saved' : 'Not saved';
   if (isKept) setTimeout(() => { status.textContent = ''; }, 4000);
   return isKept;
 }
