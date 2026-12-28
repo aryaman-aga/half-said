@@ -32,7 +32,7 @@ export const sound = (s) => plain(latin(s)).normalize('NFD').replace(/\p{M}/gu, 
 export const soundsSame = (a, b) => /\p{L}/u.test(a) && a.replace(/\P{Nd}/gu, '') === b.replace(/\P{Nd}/gu, '') && sound(a) === sound(b);
 
 /** Two spellings no ear would take for one name, such as Chauhan for चौबे. One changed consonant is let go, because English names are written many ways. */
-function isOtherName(written, heard) {
+export function isOtherName(written, heard) {
   let [a, b] = [written, heard].map((name) => sound(name).replace(/^[aeiouy]/, 'a'));
   if (a[0] !== b[0]) return true;
   while (a && a[0] === b[0]) [a, b] = [a.slice(1), b.slice(1)];
@@ -40,8 +40,8 @@ function isOtherName(written, heard) {
   return a.length !== b.length || a.length > 1 || (a === 'v' && b === 'b');
 }
 
-const TITLE = /^(?:mr|mrs|ms|miss|dr|doctor|prof|professor|shri|smt|sir|madam|डॉक्टर|डॉ|मिस्टर|मिसेज|मिस|प्रोफेसर|श्री|श्रीमती)\.?$/i;
-const RESPECT = '(?:sir|madam|ma\'?am|sahab|saab|ji|bhai|didi|uncle|aunty|सर|साहब|साब|मैम|मैडम|जी|भाई|दीदी|अंकल|आंटी)';
+export const TITLE = /^(?:mr|mrs|ms|miss|dr|doctor|prof|professor|shri|smt|sir|madam|डॉक्टर|डॉ|मिस्टर|मिसेज|मिस|प्रोफेसर|श्री|श्रीमती)\.?$/i;
+export const RESPECT = '(?:sir|madam|ma\'?am|sahab|saab|ji|bhai|didi|uncle|aunty|सर|साहब|साब|मैम|मैडम|जी|भाई|दीदी|अंकल|आंटी)';
 export const RESPECTFUL = new RegExp(`^${RESPECT}$`, 'i');
 const TO_SOMEONE = new RegExp(`([\\u0900-\\u0963]+)(?:\\s+${RESPECT})?\\s+(?:को|ko)(?=[\\s.,।]|$)`, 'giu');
 const I_AM = /^(?:मैं|मै|main|mai|mein|i'?m|am|is)$/i; // "is" as in "this is"
@@ -125,7 +125,7 @@ const THIS_SIDE = /(^|[.!?।]\s+)(?:(?:i am|i'm|it's|this is)(?:\s+on)?|(?:(?:i
 export const withoutThisSide = (about) => about.replace(THIS_SIDE, '$1').trim();
 
 const HINDI = /[\u0900-\u097f]/;
-const inEnglish = (name) => latin(name).replace(/(?<!\S)[a-z]/g, (letter) => letter.toUpperCase());
+export const inEnglish = (name) => latin(name).replace(/(?<!\S)[a-z]/g, (letter) => letter.toUpperCase());
 
 const NAMING_ME = [
   /^(?:\S+[,\s]+)?(?:मैं|मै|main|mai|mein)\s+((?:(?!(?:को|से|में|पर|नहीं|सच|झूठ|ko|se|mein|par|nahi|nahin|sach|jhooth?)\s)[^\s.,!?।]+\s+){1,3})(?:बोल|bol)\s+(?:रह|rah)/iu,

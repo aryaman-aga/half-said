@@ -1,9 +1,11 @@
 // The talking strip, and the wiring between the server and the papers.
 import { openSound } from './audio.js';
 import { paint, showKept } from './cards.js';
-import { connect, desk, localDay, onChange, refresh, sendSound, tell } from './desk.js';
+import { connect, desk, isTyped, localDay, onChange, refresh, sendSound, tell } from './desk.js';
+import { isEmpty } from './filled.js';
 import { formNews, hasForm, isFormReady, paintForm, startForm } from './form.js';
-import { isLetterReady, isSampleLetter, letterNews, startLetter } from './letter.js';
+import { isAt, isLetterReady, isSampleLetter, letterNews, startLetter } from './letter.js';
+import { LETTERS } from './letters.js';
 import { whoIsIt } from './me.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -53,17 +55,20 @@ const page = document.documentElement.dataset.for; // see which.js
 const otherTabs = new BroadcastChannel('half-said');
 
 const say = (text) => { $('#says').textContent = text; };
+/** The letter with blanks that is open, if there is one. */
+const chosen = () => desk.papers.filled1;
 
 function show() {
+  if (chosen()?.blanks[desk.asked] || (desk.asked && isTyped('filled1', desk.asked))) { desk.asked = ''; say(''); } // answered
   const isMic = mode !== 'idle' && !isTyping;
   $('#mic').dataset.mode = isMic ? mode : 'idle';
   $('#mic-text').textContent = !isMic ? 'Start talking' : mode === 'waiting' ? 'Leave the queue' : 'Stop';
   $('#words').hidden = !isMic && !$('#words').textContent; // it stays after Stop
   $('#typed').hidden = isMic;
   $('#language').disabled = mode !== 'idle';
-  $('#fresh').hidden = isMic || !PAGES[page].fresh || !(spoken || isLetterReady() || Object.keys(desk.papers).length);
+  $('#fresh').hidden = isMic || !PAGES[page].fresh || !(spoken || isLetterReady() || isAt('photo') || Object.keys(desk.papers).length);
   $('#demo').disabled = mode !== 'idle' || (hasForm() && !isFormReady());
-  $('#demo').hidden = page === 'reply' && !(isSampleLetter() && isLetterReady()); // it answers the sample, and nothing else
+  $('#demo').hidden = page === 'reply' && !chosen() && !(isSampleLetter() && isLetterReady()); // it answers the sample, and nothing else
 }
 
 function join(typed) {
@@ -106,10 +111,12 @@ function fitWords() {
   all.textContent = isOpen ? 'Show less' : 'Show all';
 }
 
+const isUnfinished = (id) => !desk.stamped[id] && !(id === 'filled1' && isEmpty(id));
+
 /** "New email" clears this one. It asks once if the email has not been opened yet, because there is no way back. */
 function startAgain() {
   const button = $('#fresh');
-  const isUnused = Object.entries(desk.papers).some(([id, { dropped }]) => !dropped && !desk.stamped[id]);
+  const isUnused = Object.entries(desk.papers).some(([id, { dropped }]) => !dropped && isUnfinished(id));
   const wasAsked = button.textContent !== PAGES[page].fresh;
   if (!isUnused || wasAsked) return tell({ type: 'fresh' });
   button.textContent = 'Clear this?';
@@ -155,7 +162,7 @@ function finishTyping() {
 }
 
 function typeForMe() {
-  const words = PAGES[page].example.split(' ');
+  const words = (chosen() ? LETTERS[chosen().type] : PAGES[page]).example.split(' ');
   $('#typed').value = '';
   join(true);
   demo = setInterval(() => {
@@ -186,7 +193,7 @@ function onMessage(m) {
       showWords('');
       rested();
       say('');
-      return $('#mic').focus(); // the button that was pressed is gone
+      return $(isAt('pick') ? '#pick-title' : '#mic').focus(); // the button that was pressed is gone
     case 'talking':
       mode = 'talking';
       say(isTyping ? '' : 'Listening.');
@@ -199,7 +206,7 @@ function onMessage(m) {
       if (m.said) spoken += `${m.said} `;
       showWords(m.text);
       return show();
-    case 'ask': isAsking = true; return say(m.text);
+    case 'ask': isAsking = true; desk.asked = m.n; return say(m.text);
     case 'asked': isAsking = 'ending'; if (!sound?.busy) hearAgain(); return;
     case 'trouble': return say(m.message);
     case 'refused': if (m.what === 'talk') rested(); return say(m.message);
@@ -210,6 +217,7 @@ function onMessage(m) {
 function onLost() {
   rested();
   for (const id of ['#mic', '#typed', '#demo', '#language', '#fresh', '#letter-file', '#letter-sample']) $(id).disabled = true;
+  for (const button of document.querySelectorAll('.kind')) button.disabled = true;
   say('The connection dropped. Finish what is here first, because reloading to talk again clears it.');
 }
 
@@ -238,5 +246,5 @@ whoIsIt();
 connect({ onMessage, onLost, onSound: (samples) => { if (sound && mode === 'talking') sound.play('question', samples); } });
 document.fonts.ready.then(refresh); // the page picture is drawn, so it needs the handwriting to have arrived
 document.fonts.load('20px Kalam', 'aअ').then(refresh);
-addEventListener('beforeunload', (e) => { if (Object.keys(desk.papers).some((id) => !desk.stamped[id])) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (Object.keys(desk.papers).some(isUnfinished)) e.preventDefault(); });
 refresh();

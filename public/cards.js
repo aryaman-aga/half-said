@@ -1,6 +1,7 @@
 // The emails and calendar entries.
 import { addressOf, desk, download, fill, isLocked, isSettled, isTyped, kept, linesOf, make, saveNotes, setAddress, setMe, stageOf, stamp, tell, type, unstamp, valueOf, wasOf } from './desk.js';
 import { calendarFile, calendarLink, gmailLink, mailLink, noteText, splitDraft, whatsAppLink, withGaps, withNames, withSignOff } from './handover.js';
+import { filledLetter, goesByMail, exampleOf, inBoth, isEmpty, leftIn, noteOf, paintFilled, prepareFilled } from './filled.js';
 import { approvedForm, checkForm, hasForm } from './form.js';
 import { think, umm } from './umm.js';
 import { hasAccount, keepCopy } from './me.js';
@@ -18,6 +19,10 @@ const BLANKS = { mail: ['to'], event: ['what', 'when', 'time', 'place'], note: [
 const eventOf = (id) => Object.fromEntries(BLANKS.event.map((blank) => [blank, valueOf(id, blank)]));
 
 function letterOf(id) {
+  if (desk.papers[id].kind === 'filled') {
+    const { to, ...letter } = filledLetter(id);
+    return { names: { name: to }, to: addressOf(to), ...letter, isReady: true };
+  }
   const draft = splitDraft(desk.drafts[id]?.text ?? '');
   const names = { name: valueOf(id, 'to'), me: desk.me };
   return {
@@ -36,7 +41,8 @@ function build(id, kind) {
     input.id = `${id}-${input.name}`;
     field.querySelector('label').htmlFor = input.id;
   }
-  card.addEventListener('input', ({ target }) => {
+  if (kind === 'filled') prepareFilled(card, id);
+  else card.addEventListener('input', ({ target }) => {
     if (target.type === 'checkbox') return; // ticks are handled by their own line
     if (target.name === 'address') {
       const name = valueOf(id, 'to');
@@ -50,6 +56,7 @@ function build(id, kind) {
   if (kind === 'note') prepareNote(card, id);
   $('#kept').before(card);
   cards.set(id, card);
+  if (kind === 'filled') card.querySelector('h2').focus(); // the button that chose it is gone
   return card;
 }
 
@@ -97,6 +104,10 @@ function finish(id, how, note) {
 /** Done with it, without opening it anywhere. Before this, an email they only wrote and read was not in their account. */
 async function keepMail(id) { if (await copyOf(id, 'Saved')) stamp(id, 'Saved to your account. It has not been sent.'); }
 
+function openWhatsApp(id) {
+  open(whatsAppLink(letterOf(id).body), '_blank', 'noopener');
+  finish(id, 'Opened in WhatsApp', 'Opened in WhatsApp. Pick who gets it, then press Send there.');
+}
 
 function openGmail(id) {
   const letter = letterOf(id);
@@ -272,12 +283,29 @@ function isThinking(id) {
 function paintFoot(card, id, kind) {
   if (isLocked(id)) {
     const change = () => { kept.notes = kept.notes.filter((note) => note.paper !== id); saveNotes(); unstamp(id); };
-    return foot(card, `done ${desk.stamped[id]}`, make('p', { textContent: desk.stamped[id] }), make('div', { className: 'row' },
+    const hindi = kind === 'filled' && (desk.stamped[id].startsWith('Saved') ? 'सेव हो गया। अभी भेजा नहीं है।' : 'खुल गया। अब वहाँ Send दबाइए।');
+    return foot(card, `done ${desk.stamped[id]}`, make('p', {}, ...(hindi ? inBoth([hindi, desk.stamped[id]]) : [desk.stamped[id]])), make('div', { className: 'row' },
       ...(kind === 'note' ? sharing(() => asNote(id)) : []), button('Edit', change, { className: 'quiet' })));
   }
   if (desk.papers[id].dropped) {
     return foot(card, 'dropped', make('p', { textContent: 'Removed.' }), make('div', { className: 'row' },
       button('Put it back', () => tell({ type: 'aside', id, on: false }), { className: 'quiet' })));
+  }
+  if (kind === 'filled') {
+    if (isEmpty(id)) { // nothing to send yet
+      return foot(card, 'empty', make('p', {}, ...inBoth(['ऐसे बोलिए:', 'Say it like this:'])),
+        make('p', { className: 'hand', lang: 'hi-Latn', textContent: exampleOf(id) }), button('Try this example', () => $('#demo').click(), { className: 'quiet try' }));
+    }
+    const note = isSettled(id) ? noteOf(id) : ['आप बोल रहे हैं, यह अभी बदल सकता है।', 'This can change until you pause.'];
+    const disabled = !isSettled(id) || leftIn(id).length > 0;
+    const ways = [
+      ['Open in WhatsApp', () => openWhatsApp(id)],
+      hasGmail ? ['Open in Gmail', () => openGmail(id)] : ['Open my mail app', () => handOverMail(id)],
+    ];
+    if (goesByMail(id)) ways.reverse();
+    return foot(card, `${note}|${disabled}|${isThinking(id)}|${hasAccount()}`, make('p', {}, isThinking(id) && umm(), ...inBoth(note)), make('div', { className: 'row' },
+      ...ways.map(([label, run], i) => button(label, run, { disabled, className: i ? 'quiet' : '' })),
+      hasAccount() && button('I’m done, save it', () => keepMail(id), { disabled, className: 'quiet' })));
   }
   const aside = button('Remove', () => tell({ type: 'aside', id, on: true }), { className: 'quiet' });
   let wait = isSettled(id) ? '' : 'This can change until you pause.';
@@ -325,7 +353,7 @@ export function paint() {
     if (card.querySelector('.early').textContent !== early) card.querySelector('.early').textContent = early;
     card.toggleAttribute('data-dropped', Boolean(dropped) && !isLocked(id));
     for (const input of card.querySelectorAll('input, textarea')) input.readOnly = isLocked(id);
-    for (const blank of BLANKS[kind]) {
+    for (const blank of BLANKS[kind] ?? []) {
       const input = card.querySelector(`[name=${blank}]`);
       fill(input, valueOf(id, blank));
       input.dataset.stage = stageOf(id, blank) ?? 'ink';
@@ -355,6 +383,7 @@ export function paint() {
       goesWith.hidden = !valueOf(id, 'attach');
       goesWith.textContent = approvedForm() ? 'The filled form goes with this.' : 'The form goes with this, once you have checked it.';
     } else if (kind === 'note') paintNote(card, id);
+    else if (kind === 'filled') paintFilled(card, id);
     else {
       const { when } = eventOf(id);
       const day = when && new Date(`${when}T00:00:00`);
@@ -367,7 +396,7 @@ export function paint() {
     setStamp(card, isLocked(id));
     paintFoot(card, id, kind);
     card.hidden = isReply() && kind === 'mail' && !isLocked(id) && !valueOf(id, 'about') && !isTyped(id, 'body'); // the hint has its place until they answer
-    if (!isReply() || kind === 'mail') follow(card, id);
+    if (kind !== 'filled' && (!isReply() || kind === 'mail')) follow(card, id);
   }
   hint.hidden = [...cards.values()].some((card) => !card.hidden && !(isReply() && card.matches('.event')));
 }

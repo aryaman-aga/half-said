@@ -1,14 +1,36 @@
-// A letter that came: from a photo, to what it asks and by when. The reply is an ordinary email card.
-import { localDay, make, tell } from './desk.js';
+// The letters page: which letter it is, and a letter that came, from a photo to what it asks and by when. The reply to that is an ordinary email card.
+import { desk, localDay, make, refresh, tell } from './desk.js';
+import { LETTERS } from './letters.js';
 import { jpegOf, loadPhoto } from './page.js';
 import { think } from './umm.js';
 
 const $ = (selector) => document.querySelector(selector);
 let state = 'none'; // none, reading, ready
 let isSample = false;
+const { dataset } = document.documentElement;
+const UNDERSTOOD = ['hi-IN', 'en-IN']; // by the letters with blanks
 
 export const isLetterReady = () => state === 'ready';
 export const isSampleLetter = () => isSample;
+
+export const isAt = (step) => dataset.letters === step; // pick, photo or filled
+
+function go(step) {
+  if (!dataset.letters) return; // another page
+  dataset.letters = step;
+  for (const option of $('#language').options) option.disabled = step === 'filled' && !UNDERSTOOD.includes(option.value);
+}
+
+function fitLanguage() {
+  const isUnderstood = UNDERSTOOD.includes($('#language').value);
+  $('#pick-language').hidden = isUnderstood;
+  for (const button of document.querySelectorAll('.kind[data-type]')) button.disabled = !isUnderstood;
+}
+
+function choose(type) {
+  tell({ type: 'template', name: type, knowsMe: Boolean(desk.me.trim()) });
+  go('filled');
+}
 
 function show(next, problem = '') {
   state = next;
@@ -57,7 +79,7 @@ function paintFacts(facts) {
 }
 
 export function letterNews(m) {
-  if (m.type === 'fresh') show('none');
+  if (m.type === 'fresh') { show('none'); go('pick'); }
   if (m.type === 'refused' && m.what === 'letter') show('none', m.message);
   if (m.type !== 'letter' || state !== 'reading') return;
   if (m.state === 'failed') show('none', m.isDown ? 'Sarvam is not answering just now, so no letter can be read. Your photo is fine. Try again in a minute.' : 'That letter could not be read. Try a sharper photo, taken straight from above.');
@@ -65,6 +87,15 @@ export function letterNews(m) {
 }
 
 export function startLetter() {
+  $('#pick').prepend(...Object.entries(LETTERS).map(([type, { title: [english, hindi], say }]) => {
+    const button = make('button', { type: 'button', className: `kind ${type}`, onclick: () => choose(type) },
+      make('strong', { lang: 'hi', textContent: hindi }), make('span', { textContent: english }), make('q', { className: 'hand', lang: 'hi', textContent: say }));
+    button.dataset.type = type;
+    return button;
+  }));
+  $('#language').addEventListener('change', fitLanguage);
+  fitLanguage(); // a browser may bring back an earlier choice
+  $('#pick-got').onclick = () => { go('photo'); refresh(); $('#letter-start-title').focus(); };
   $('#letter-file').onchange = ({ target }) => {
     const [file] = target.files;
     if (!file) return;

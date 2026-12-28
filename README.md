@@ -2,6 +2,8 @@
 
 **Talk, and a paper form fills itself in.** Photograph the form, say the answers, and they appear while you are still speaking. Change your mind mid-sentence and the paper changes too. It also writes the email that carries the form, answers a letter you received, and adds dates to your calendar.
 
+**No English needed for a letter.** Pick school leave, a doctor's report or a birthday wish and say it in Hindi. The blanks of an English letter fill in, with the Hindi under every line, so you know what you are sending.
+
 > "Aarav Sharma, class five, nahi, six. Papa ka naam Rakesh Sharma. Yeh form Ravi sir ko email kar do, no wait, Priya ma'am ko."
 
 **Try it: [halfsaid.onrender.com](https://halfsaid.onrender.com).** If nobody has used it for a while, the app takes up to a minute to wake up.
@@ -13,7 +15,8 @@
 1. Open [Fill a form](https://half-said.onrender.com/form) and press **Use a sample form**.
 2. Press **Try this example**. It types the sentence above, and more, at talking speed. Watch class 5 become 6, and Ravi sir become Priya ma'am.
 3. Tap a name with a red line to confirm its spelling. **Make the PDF** says what is still missing.
-4. Open [Answer a letter](https://half-said.onrender.com/reply), press **Use a sample letter**, then **Try this example**.
+4. Open [Letters](https://half-said.onrender.com/reply), pick **School leave**, then **Try this example**.
+5. Press **Another letter**, pick **I got a letter**, press **Use a sample letter**, then **Try this example**.
 
 Then press **Start talking** and say it your own way. Five people can talk at once. If more come, you wait for a turn.
 
@@ -22,7 +25,7 @@ Then press **Start talking** and say it your own way. Five people can talk at on
 | Model | Its job | Code |
 |---|---|---|
 | Saaras v4 | hears you, word by word | `listen` in [server/sarvam.js](server/sarvam.js) |
-| Sarvam 105B | turns words into changes, and writes the emails | [server/prompts.js](server/prompts.js), [server/session.js](server/session.js) |
+| Sarvam 105B | turns words into changes, writes the emails, and fills the blanks of a letter in English and Hindi | [server/prompts.js](server/prompts.js), [server/session.js](server/session.js), [server/fill.js](server/fill.js) |
 | Sarvam Vision (Document AI) | reads the print on forms and letters | `parse` in [server/sarvam.js](server/sarvam.js) |
 | Gemma 4 | says what each blank is for, and what a letter asks | [server/prompts.js](server/prompts.js), [server/letter.js](server/letter.js) |
 | Clef | flags blanks it doubts, and tells your message from talk in the room | `#isMessage` in [server/session.js](server/session.js) |
@@ -34,7 +37,8 @@ Then press **Start talking** and say it your own way. Five people can talk at on
 - **Corrections need no undo.** Each reading starts again from the page as it stood at your last pause, so "Ravi, no wait, Priya" simply ends as Priya.
 - **Code finds the blanks, a model names them.** Image code in your browser finds and numbers every box and line, so a model never guesses where to write.
 - **Code works out dates.** The last day to answer a letter comes from the letter's own sentence, by code. If the sentence cannot be counted, such as "within 7 working days", you see the sentence and no date.
-- **You press Send.** The buttons open Gmail, your mail app or your calendar, or make a PDF. This app sends nothing.
+- **The words of a letter are fixed.** For school leave, a report or a birthday, the model only fills blanks. When it wrote the whole letter, "my mother" became "your mother". Code works out the days, drops a name or a day nobody said, and says "she" for a daughter.
+- **You press Send.** The buttons open Gmail, your mail app, WhatsApp or your calendar, or make a PDF. This app sends nothing.
 
 ## How well it works
 
@@ -46,6 +50,7 @@ Checked on the real models. Most of these were typed, not spoken.
 | Corrections in the middle of a sentence, nine Indian languages | 18 of 18 |
 | Form and email to the right person, nine languages, spoken by an AI voice | 7 of 9, both misses were misheard names |
 | Letters read: sender, what it asks, last day | 4 of 4, all invented and cleanly printed |
+| Letters with blanks, 54 new sentences, typed | 36 right at once. In 13, a blank was left to ask about or a name to check. 5 were wrong, and the cause of 3 was then fixed |
 | First words of the email on screen | 3.1 s before the sentence ended, in one timed run |
 
 **Not tried yet:** photos of real forms and real letters, and the nine newer languages with a native speaker.
@@ -71,7 +76,7 @@ You need Node 22 or newer and a Sarvam key.
 
 ## Languages
 
-Speak in Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu or English, or mix in English words. The form fills in English letters. Emails are in English unless you ask, as in "email தமிழில் எழுதுங்க". A reply is in the language of the letter.
+Speak in Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu or English, or mix in English words. The form fills in English letters. Emails are in English unless you ask, as in "email தமிழில் எழுதுங்க". A reply is in the language of the letter. The three letters with blanks understand Hindi and English only.
 
 ## What happens to your data
 

@@ -221,3 +221,19 @@ test('"New email" starts again with nothing left over, and the turn is not lost'
   await until('desk', (m) => got.indexOf(m) >= from && Object.values(m.papers)[0]?.blanks.to?.value === 'Priya');
   assert.equal(papersNow().length, 1);
 });
+
+test('a letter with blanks can be chosen, and only one we have', async (t) => {
+  const { join } = await setup(t);
+  const { tell, until, got } = await join();
+  for (const name of ['constructor', 'form', 7]) tell({ type: 'template', name });
+  tell({ type: 'template', name: 'birthday' });
+  const { papers } = await until('desk');
+  assert.deepEqual(papers, { filled1: { kind: 'filled', type: 'birthday', blanks: {}, hand: [] } });
+  tell({ type: 'hand', id: 'filled1', blank: 'msg' });
+  await until('desk', (m) => m.papers.filled1.hand.includes('msg'));
+  tell({ type: 'fresh' });
+  await until('fresh');
+  tell({ type: 'template', name: 'leave' });
+  await until('desk', (m) => m.papers.filled1.type === 'leave');
+  assert.ok(!JSON.stringify(got).includes('constructor'));
+});

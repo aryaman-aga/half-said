@@ -59,10 +59,40 @@ const simpleDraft = (prompt) => {
   return `Subject: ${about.slice(0, 50) || 'The form'}\n\nDear {name},\n\nI am writing about ${about || 'the attached form'}. Please let me know if you need anything else from my side.\n\nRegards,\n{me}`;
 };
 
+/** Knows the words of the examples on the letter page, and little else. */
+export function simpleFill(prompt, system) {
+  const has = (...words) => words.some((word) => prompt.toLowerCase().includes(word));
+  const out = [];
+  const add = (isSaid, line) => { if (isSaid) out.push(line); };
+  const NUMBERS = { five: 5, पाँच: 5, six: 6, छह: 6, seven: 7, सात: 7 };
+  if (system.includes('Dear Teacher')) {
+    add(has('बेटा', 'beta', 'son'), 'rel | son');
+    add(has('आरव', 'aarav'), 'who | आरव | Aarav');
+    const number = [...prompt.matchAll(/five|six|seven|पाँच|छह|सात/gi)].at(-1)?.[0].toLowerCase();
+    add(number, `class | ${NUMBERS[number]} | ${NUMBERS[number]}`);
+    add(has('कल', 'kal'), has('परसों', 'parso') ? 'days | tomorrow, day after tomorrow' : 'days | tomorrow');
+    add(has('बुखार', 'bukhar', 'fever'), 'why | उसे बुखार है | he has a fever');
+  } else if (system.includes('report')) {
+    add(has('वर्मा से', 'verma se'), 'doc | डॉक्टर वर्मा | Dr Verma');
+    add(has('blood'), 'what | खून की जाँच | blood test');
+    add(has('मम्मी', 'mummy'), 'rel | mother');
+    add(has('सुनीता', 'sunita'), 'who | सुनीता शर्मा | Sunita Sharma');
+    add(has('सोमवार', 'monday'), 'when | last monday');
+    add(has('insurance'), 'why | इंश्योरेंस | for insurance');
+  } else {
+    add(has('राहुल', 'rahul'), 'who | राहुल | Rahul');
+    add(has('gift'), 'msg | मैं आ नहीं पाऊँगी, पर गिफ्ट भेज दिया है | I cannot come, but I have sent a gift');
+    add(has('मीरा'), 'me | मीरा | Meera');
+  }
+  add(has('meera sharma'), 'me | मीरा शर्मा | Meera Sharma');
+  return out.join('\n') || 'none';
+}
+
 export async function startFake(options = {}) {
   const fake = {
     read: simpleReader, // (prompt) to lines
     draft: simpleDraft,
+    fill: simpleFill,
     names: (prompt) => [...prompt.matchAll(/^(\d+): /gm)].map(([, n]) => `${n} | Blank ${n} | text | Latin | no | What goes in blank ${n}?`).join('\n'),
     letter: () => 'from | Tarang Health Cover\nabout | claim for Meera Sharma\nwants | Discharge summary aur cancelled cheque bhejiye.\nshort | Send the discharge summary and a cancelled cheque.\nreference | THC/26/40817\nemail | claims@taranghealth.example\nwritten | 21 December 2026\ndeadline | Please send them by 8 January 2027.\nlanguage | English',
     noul: () => 0.95,
@@ -84,7 +114,7 @@ export async function startFake(options = {}) {
     const prompt = JSON.stringify(body.messages ?? '').includes('image_url')
       ? body.messages.flatMap((m) => m.content).map((c) => c.text ?? c).join('\n')
       : body.messages?.at(-1).content ?? ''; // the system part holds a worked example, which is not what was said
-    const kind = req.url === '/v2/chat/completions' ? (body.model === 'gemma4' ? (prompt.includes('PRINT ON THE LETTER') ? 'letter' : 'names') : prompt.includes('NEW WORDS:') ? 'read' : 'draft')
+    const kind = req.url === '/v2/chat/completions' ? (body.model === 'gemma4' ? (prompt.includes('PRINT ON THE LETTER') ? 'letter' : 'names') : prompt.includes('NEW WORDS:') ? 'read' : prompt.startsWith('THEIR WORDS:') ? 'fill' : 'draft')
       : req.url === '/v2/systemone' ? 'judge' : req.url === '/text-to-speech/stream' ? 'speak'
         : req.url.startsWith('/doc-ai/v1/job/') ? 'parse' : undefined;
     fake.requests.push({ path: req.url, kind, body, prompt, key: req.headers['api-subscription-key'], at: Date.now() });
@@ -115,7 +145,7 @@ export async function startFake(options = {}) {
     }
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const send = (o) => res.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', ...o })}\n\n`);
-    for (const piece of fake[kind](prompt).match(/.{1,7}/gsu) ?? []) {
+    for (const piece of fake[kind](prompt, body.messages[0].content).match(/.{1,7}/gsu) ?? []) {
       send({ choices: [{ index: 0, delta: { content: piece }, finish_reason: null }] });
       await wait(1);
     }
@@ -164,6 +194,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const [label, kind] = (NAMES[i] ?? `Blank ${n} | text`).split(' | ');
     return `${n} | ${label} | ${kind} | Latin | ${[0, 1, 5].includes(i) ? 'yes' : 'no'} | What is the ${label.toLowerCase()}?`;
   }).join('\n');
-  const fake = await startFake({ port: 9998, polls: 2, names, onAudio, delay: { read: 350, draft: 300, names: 900, judge: 150, speak: 150 } });
+  const fake = await startFake({ port: 9998, polls: 2, names, onAudio, delay: { read: 350, draft: 300, fill: 250, names: 900, judge: 150, speak: 150 } });
   console.log(`Fake Sarvam on ${fake.base}. Now run:\n  SARVAM_API_KEY=fake SARVAM_BASE=${fake.base} npm start`);
 }

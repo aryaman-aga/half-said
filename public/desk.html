@@ -105,10 +105,17 @@
     </div>
   </section>
 
-  <section id="letter" aria-labelledby="letter-start-title">
+  <section id="letter" aria-label="Letters">
+    <div id="picker">
+      <h2 id="pick-title" tabindex="-1"><span lang="hi">कौन सी चिट्ठी?</span> <span class="english">Which letter?</span></h2>
+      <p id="pick-language" hidden>The first three understand Hindi and English for now. A letter you got can be answered in every language.</p>
+      <div id="pick">
+        <button type="button" class="kind got" id="pick-got"><strong lang="hi">चिट्ठी का जवाब</strong><span>I got a letter</span><img src="sample-letter.svg" alt="" width="1400" height="1980"></button>
+      </div>
+    </div>
     <div class="sheet start" id="letter-start">
       <div class="sample" aria-hidden="true"><img src="sample-letter.svg" alt="" width="1400" height="1980"></div>
-      <h2 id="letter-start-title">Answer a letter</h2>
+      <h2 id="letter-start-title" tabindex="-1">Answer a letter</h2>
       <p>Use a photo of a letter or notice you received, one page long. You see what it asks and by when, then say your answer.</p>
       <div class="row">
         <label class="button"><input type="file" accept="image/*" id="letter-file">Choose a photo</label>
@@ -171,6 +178,15 @@
     <textarea name="body" rows="7" aria-label="Email text"></textarea>
     <div class="field"><label>Your name</label><span><input name="me" autocomplete="name" maxlength="80"></span></div>
     <p class="with" hidden></p>
+    <div class="foot"></div>
+  </article>
+</template>
+
+<template id="filled">
+  <article class="card filled">
+    <h2 tabindex="-1"></h2><p class="early small"></p>
+    <dl><div><dt>To</dt><dd class="to"></dd></div><div><dt>Subject</dt><dd class="subject"></dd></div></dl>
+    <div class="lines-in"></div>
     <div class="foot"></div>
   </article>
 </template>

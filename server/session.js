@@ -1,8 +1,10 @@
 // One visitor: hears words, decides when to read them, and keeps the desk. Start here.
 import { PHONE } from '../public/ink.js';
+import { BLANKS, LETTERS, needed } from '../public/letters.js';
 import { apply, CALENDAR, dayOf, emptyDesk, goOn, isStillSaid, leftOut, MAIL_WORD, mark, openLetter, skipped, parseLine, setForm, steady } from './desk.js';
 import { asksForMail, isNoise, isOnlyRelation, isParent, isUnspoken, namesBlank, namesId, saysNo, withoutQuestion } from './answers.js';
 import { asHeard, closing, isMyself, isPronoun, latin, plain, speaking, withoutAsking } from './names.js';
+import { fillPrompt, parseFill } from './fill.js';
 import { letterPrompt, parseLetter } from './letter.js';
 import { digitsIn, lastRun, Numbers, startsWithDigit } from './numbers.js';
 import { asksToWrite, doubts, draftPrompt, isBorrowed, isForm, LANGUAGES, mayAttach, maySign, namesLanguage, namingPrompt, parseNames, readingPrompt, roomTalk, wasSaid, withForm } from './prompts.js';
@@ -102,6 +104,8 @@ export class Session {
   #letter; // what the letter being answered says
   #hasLetter = false; // until a photo is given, the reply page writes an email like the email page
   #elsewhere; // what they were last told belongs on another page
+  #template; // the letter with blanks they chose: { type, knowsMe }
+  #told = ''; // everything said for it, with the questions it was asked
   talking = false;
   tone = {}; // from their account: asksFormal, writesFormal
 
@@ -247,6 +251,7 @@ export class Session {
   #notHere(change) { return NOT_HERE[this.#page === 'reply' && !this.#hasLetter ? 'email' : this.#page]?.[change.blank === 'attach' ? 'attach' : (change.id ?? change.drop).replace(/\d+$/, '')]; }
 
   async #read(settle) {
+    if (this.#template) return this.#fill(settle);
     const isRead = settle && this.#last.words === this.#numbers.mask(this.#raw()); // while they caught their breath
     const isReply = this.#page === 'reply' && this.#hasLetter; // everything said is the answer, so there is nothing to work out
     const asked = this.#halfNumber() ?? (this.#asking.text && this.#asking.field.kind === 'number' && this.#asking.field);
@@ -350,24 +355,100 @@ export class Session {
       this.#work();
     } catch (error) {
       if (isStale()) return;
-      this.#reading = null;
-      const isBusy = error.status === 429;
-      if (isBusy) this.#startedAt = Date.now() + this.times.gap; // ease off
-      if (settle && ++this.#failures < (isBusy ? BUSY_TRIES : 2)) {
-        if (isBusy) return this.#later('read', this.times.gap * 2, () => this.#consider());
-      } else if (settle) {
-        // Keep what is on screen as the answer, so one bad patch never loses the person's words.
-        this.#failures = 0;
+      const isWaiting = this.#failed(error, settle, () => {
         isChecked = true;
         const letter = openLetter(this.#base);
         const kept = mark(this.#shown, on(this.#last.changes.length || !letter ? this.#last.changes : [{ id: letter, blank: 'about', value: words }]), true);
         this.#settle(kept, raw, words, reading.count);
         this.#show(kept);
         this.#work();
-        this.send({ type: 'trouble', message: isSarvamDown(error) ? 'Sarvam is not answering, so the last part may be missing. Try again in a minute, or type on the page.' : 'The last part may be missing. Check it, or say it again.' });
-      }
+      });
+      if (isWaiting) return;
     }
     this.#consider();
+  }
+
+  /** A reading that failed at a pause is tried again. In the end `keep` makes what is on screen the answer, so one bad patch never loses the person's words. */
+  #failed(error, settle, keep) {
+    this.#reading = null;
+    const isBusy = error.status === 429;
+    if (isBusy) this.#startedAt = Date.now() + this.times.gap; // ease off
+    if (!settle) return false;
+    if (++this.#failures < (isBusy ? BUSY_TRIES : 2)) {
+      if (isBusy) this.#later('read', this.times.gap * 2, () => this.#consider());
+      return isBusy;
+    }
+    this.#failures = 0;
+    keep();
+    this.send({ type: 'trouble', message: isSarvamDown(error) ? 'Sarvam is not answering, so the last part may be missing. Try again in a minute, or type on the page.' : 'The last part may be missing. Check it, or say it again.' });
+    return false;
+  }
+
+  // --- a letter with blanks ---
+
+  template(type, { knowsMe = false } = {}) {
+    if (this.#template) return;
+    this.#template = { type, knowsMe };
+    const paper = { kind: 'filled', type, blanks: {}, hand: [] };
+    this.#base = { papers: { filled1: paper } };
+    this.#show(structuredClone(this.#base));
+  }
+
+  /** Reads everything said for this letter so far, not just the new words: it is short, and "no, class six" then needs no rule of its own. */
+  async #fill(settle) {
+    const raw = this.#raw();
+    const words = this.#numbers.mask(raw, !settle);
+    const all = [this.#told, this.#asking.text && `(The app asked: ${this.#asking.text})`, words].filter(Boolean).join(' ').slice(-REMEMBERED);
+    const isRead = settle && this.#last.words === all; // while they caught their breath
+    if (!isRead && !this.budget.take('read')) return this.#later('read', this.times.retry, () => this.#consider(true));
+    clearTimeout(this.#timers.read);
+    const reading = { settle, abort: new AbortController() };
+    const count = this.#finals.length;
+    this.#reading = reading;
+    this.#startedAt = Date.now();
+    this.#readText = words;
+    const isStale = () => this.#reading !== reading || this.#gone.signal.aborted;
+    const desk = (found) => {
+      const old = this.#base.papers.filled1;
+      const blanks = { ...old.blanks, ...(!old.locked && { ...(!settle && this.#shown.papers.filled1.blanks), ...found }) }; // while they talk, nothing blinks out. Once handed over, nothing changes
+      if (blanks.rel?.value === 'self') delete blanks.who;
+      return mark(this.#shown, { papers: { filled1: { ...old, blanks } } }, settle);
+    };
+    const finish = (found) => {
+      const next = desk(found);
+      if (settle) {
+        this.#told = all;
+        this.#settle(next, raw, words, count);
+      }
+      this.#show(next);
+    };
+    try {
+      let { found } = this.#last;
+      if (!isRead) {
+        let answer = '';
+        for await (const piece of this.sarvam.write(fillPrompt(this.#template.type, all), { maxTokens: 800 }, AbortSignal.any([reading.abort.signal, this.#gone.signal, AbortSignal.timeout(this.times.read)]))) answer += piece;
+        found = parseFill(this.#template.type, answer, { words: all, today: this.#day.today });
+      }
+      if (isStale()) return;
+      this.#reading = null;
+      this.#failures = 0;
+      this.#last = { answer: '', changes: [], found, words: all };
+      finish(found);
+    } catch (error) {
+      if (isStale()) return;
+      if (this.#failed(error, settle, () => finish(this.#shown.papers.filled1.blanks))) return;
+    }
+    this.#consider();
+  }
+
+  /** The first empty blank not asked for yet: what the letter needs, then what it may leave out. */
+  #nextBlank() {
+    const { type, knowsMe } = this.#template;
+    const { blanks, hand, locked } = this.#base.papers.filled1;
+    if (locked || !(Object.keys(blanks).length || hand.length)) return undefined;
+    const has = (name) => blanks[name] || hand.includes(name) || (name === 'me' && knowsMe);
+    const n = [...needed(type, has, { isSelf: blanks.rel?.value === 'self' }), ...LETTERS[type].may.filter((name) => !has(name))].find((name) => !this.#asking.done.has(name));
+    return n && { n, ask: BLANKS[type][n].ask[this.#day.language === 'en-IN' ? 0 : 1] };
   }
 
   /** "Main Rahul bol raha hoon", then the email, with or without a pause between: it is from Rahul. */
@@ -488,7 +569,7 @@ export class Session {
       if (seconds > 0) this.#early[id] = seconds;
       this.#firstAt.set(id, 0); // measured once
     }
-    if (this.#ear) this.#later('ask', this.#finalAt + this.times.ask - Date.now(), () => this.#ask());
+    if (this.#ear || this.#isTypedLetter) this.#later('ask', this.#finalAt + this.times.ask - Date.now(), () => this.#ask());
   }
 
   #show(desk) {
@@ -502,8 +583,7 @@ export class Session {
     const papers = structuredClone(desk.papers);
     for (const { blanks } of Object.values(papers)) {
       for (const blank of Object.values(blanks)) {
-        blank.value = this.#numbers.restore(blank.value);
-        if (blank.was) blank.was = this.#numbers.restore(blank.was);
+        for (const part of ['value', 'was', 'hi']) if (blank[part]) blank[part] = this.#numbers.restore(blank[part]);
       }
     }
     this.send({ type: 'desk', papers, early: this.#early });
@@ -712,18 +792,21 @@ export class Session {
     } catch { /* they can say it again, or type it */ }
   }
 
+  /** Someone who types is asked too, on screen: a letter with a blank left cannot go. */
+  get #isTypedLetter() { return Boolean(this.#template) && this.talking && !this.#ear; }
+
   /** Asks aloud for one empty blank, once. */
   async #ask() {
     const form = this.#base.papers.form;
-    if (!this.#ear || this.#partial || !form || form.locked || !Object.keys(form.blanks).length) return;
+    if (!(this.#ear || this.#isTypedLetter) || this.#partial || (!this.#template && (!form || form.locked || !Object.keys(form.blanks).length))) return;
     const isHanging = digitsIn(this.#carry).length >= 3 && this.#finalAt + this.times.carry - Date.now();
     if (isHanging > 0) return this.#later('ask', isHanging, () => this.#ask()); // they may be reading out the rest of a number
-    const field = form.fields.find((f) => f.ask && f.kind !== 'id' && !form.blanks[f.n] && !form.hand.includes(String(f.n)) && !this.#asking.done.has(f.n));
+    const field = this.#template ? this.#nextBlank() : form.fields.find((f) => f.ask && f.kind !== 'id' && !form.blanks[f.n] && !form.hand.includes(String(f.n)) && !this.#asking.done.has(f.n));
     if (!field) return;
     this.#asking.done.add(field.n);
     Object.assign(this.#asking, { text: field.ask, field });
     this.send({ type: 'ask', n: field.n, text: field.ask });
-    try {
+    if (this.#ear) try {
       for await (const pcm of await this.sarvam.speak(field.ask, this.#day.language, AbortSignal.any([this.#gone.signal, AbortSignal.timeout(DRAFT_MS)]))) {
         if (this.#ear) this.sendAudio(pcm);
       }

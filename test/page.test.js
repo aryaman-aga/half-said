@@ -69,7 +69,7 @@ test('a page is for what its address says, and for the form when that says nothi
   };
   assert.deepEqual(open('/email'), ['email', 'Write an email | Half-Said']);
   assert.deepEqual(open('/date'), ['date', 'Add a date | Half-Said']);
-  assert.deepEqual(open('/reply'), ['reply', 'Answer a letter | Half-Said']);
+  assert.deepEqual(open('/reply'), ['reply', 'Letters | Half-Said']);
   for (const pathname of ['/form', '/desk.html', '/toString']) assert.deepEqual(open(pathname), ['form', 'Fill a form | Half-Said']);
 });
 
@@ -88,6 +88,7 @@ function openStrip(page = 'form', openSound = () => {}) {
   const around = {
     openSound, paint: nothing, showKept: nothing, desk, localDay: nothing, onChange: nothing, refresh: nothing, sendSound: nothing,
     formNews: nothing, hasForm: nothing, isFormReady: nothing, paintForm: nothing, startForm: nothing, isLetterReady: nothing, isSampleLetter: nothing, letterNews: nothing, startLetter: nothing, whoIsIt: nothing,
+    isAt: () => false, isTyped: () => false, isEmpty: (id) => !Object.keys(desk.papers[id].blanks).length, LETTERS: {},
     connect: ({ onMessage }) => { answer = onMessage; },
     tell: (m) => { sent.push(m.text ? `${m.type}: ${m.text}` : m.type); told.push(m); },
     document: { documentElement: { dataset: { for: page } }, querySelector: find, querySelectorAll: () => [], fonts: { ready: Promise.resolve(), load: async () => {} } },
@@ -145,6 +146,24 @@ test('everything said stays on screen, over pauses, a stop and a new start', asy
   await mic.onclick();
   answer({ type: 'words', text: 'nahi' });
   assert.equal(words.textContent, 'Ravi ko email karo ki main kal nahi aaunga\nnahi');
+});
+
+test('a letter with blanks takes the question away once it is answered, and is cleared without asking while it is empty', () => {
+  const { find, says, sent, desk, answer, type } = openStrip('reply');
+  desk.papers.filled1 = { kind: 'filled', type: 'birthday', blanks: {} };
+  type('x');
+  answer({ type: 'talking' });
+  find('#fresh').onclick();
+  assert.equal(sent.at(-1), 'fresh');
+  answer({ type: 'ask', n: 'who', text: 'जन्मदिन किसका है?' });
+  assert.equal(says.textContent, 'जन्मदिन किसका है?');
+  desk.papers.filled1.blanks.who = { value: 'Rahul' };
+  answer({ type: 'words', text: '' });
+  answer({ type: 'talking' });
+  assert.equal(says.textContent, '');
+  sent.length = 0;
+  find('#fresh').onclick();
+  assert.deepEqual(sent, [], 'it asks first, now that something is in it');
 });
 
 test('"New email" asks once before it clears an email nobody has opened, then starts empty', async (t) => {

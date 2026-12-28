@@ -5,6 +5,7 @@ import { extname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { complain, createAccounts } from './accounts.js';
+import { LETTERS } from '../public/letters.js';
 import { LANGUAGES } from './prompts.js';
 import { createSarvam } from './sarvam.js';
 import { Budget, Session } from './session.js';
@@ -28,9 +29,9 @@ const MAX_BLANKS = 90;
 const COUNT_MS = 5_000; // what a signed-in person used is added up this often, not at every call
 const PING_MS = 25_000; // keeps hosting proxies from closing a quiet socket
 
-const PAPER = /^(?:form|(?:mail|event|note)\d{1,3})$/;
+const PAPER = /^(?:form|(?:mail|event|note|filled)\d{1,3})$/;
 const isLanguage = (code) => Object.hasOwn(LANGUAGES, code);
-const BLANK = /^(?:to|about|attach|language|body|subject|what|when|time|place|title|as|\d{1,3})$/;
+const BLANK = /^(?:to|about|attach|language|body|subject|what|when|time|place|title|as|rel|who|class|days|why|me|doc|msg|\d{1,3})$/;
 const PAGES = ['form', 'email', 'date', 'reply'];
 const SHAPES = ['box', 'line', 'comb', 'tick'];
 const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
@@ -185,6 +186,7 @@ export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUN
           if (message) return send({ type: 'refused', what: 'letter', message });
           return void session.letter({ photo: m.photo, today: m.today, language: m.language });
         }
+        case 'template': return typeof m.name === 'string' && Object.hasOwn(LETTERS, m.name) ? session.template(m.name, { knowsMe: m.knowsMe === true }) : undefined;
         case 'clear': return session.clearForm();
         case 'fresh': { // "New email". A new session, so nothing late from the old one can reach the new page
           session.close();

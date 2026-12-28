@@ -14,6 +14,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Screen clean-up (25 Dec) | less text, one main button per paper, one type scale. Checked at 1440, 1280, 1024, 768 and 390 px against a stand-in Sarvam |
 | A page each for form, email and date (27 Dec) | built, at `/form`, `/email` and `/date`, in the same tab (the user's choice). Checked in Chrome at 390, 768, 1024 and 1440 px against a stand-in Sarvam, and wrong-page requests on real Sarvam by typing. **Not tried:** Gmail while signed in, a real phone |
 | Answering a letter (28 Dec) | built, at `/reply`, asked for by the user. On real models, in the browser: 4 of 4 invented letters read right (sender, what it asks, last day), one in Hindi, one with a planted instruction, which was ignored. The sample took 3.0 s. **Not tried:** a photo of a real letter. Spoken to once by the user, without a photo: it wrote nothing on screen. Fixed the same day |
+| Letters with blanks (28 Dec) | built, at `/reply`: school leave, doctor's report, birthday wish. Asked for by the user, for people who do not know English. On real 105B, typed, 54 sentences it had not been tuned on: 36 right at once, 13 with a blank to ask about or a name to check, 5 wrong. Then the cause of 3 was fixed, and two older sets gave 34 and 31 of 36. The three examples also ran right in the page. Checked in the built-in browser at 390, 768, 1024, 1280 and 1440 px with a stand-in microphone. 17,280 random actions, after one crash was fixed. **Not tried:** a real microphone, a real phone, a native reader of the Hindi |
 | Front page redesigned (28 Dec) | two scenes to watch, the four jobs as four papers, privacy as a filled form. Checked in the built-in browser at 375, 768, 1024, 1200 and 1440 px |
 | Four faults a cold judge found (28 Dec) | all fixed, in the app and with tests. On real models: an allergy lands on the form 10 of 10, typed. The rest of a name correction now reaches the letter 2 of 2, though the letter keeps what it takes back too, see Gotchas |
 | A Tamil tester's three faults (28 Dec) | all fixed, with tests: an 11 digit phone number in the Aadhaar blank, the app's own question as the address, and an email to "Aj" nobody asked for. Replayed on real models in all ten languages, once each: right in 10 of 10, with invented words and a stand-in microphone. The exact "Aj" email never came back, but unasked emails did, and are now blocked. **Not tried:** the fix on a real phone |
@@ -37,9 +38,9 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Git repo | public, [aryaman-aga/half-said](https://github.com/aryaman-aga/half-said), first commit 25 Dec |
 | Deployed | **yes (26 Dec): https://half-said.onrender.com**, on Render. Sample form, a corrected class and an email that switched from Ravi to Priya all worked there, by typing. The front page, **https://halfsaid.onrender.com**, opened the really sleeping app by itself after 14.5 s (tried once) |
 
-**Next:** ten real form photos.
+**Next:** a Hindi speaker reads `public/letters.js`, then ten real form photos.
 
-**Not built:** moving a blank by dragging, a recording to watch while queueing, PDF files as input, printing only the answers.
+**Not built:** other letters with blanks, or these three in the nine newer languages, moving a blank by dragging, a recording to watch while queueing, PDF files as input, printing only the answers.
 
 ## Commands
 
@@ -59,6 +60,9 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | `server/answers.js` | what may count as an answer, in every language: the app's own question, hums, who asked for an email, which blank a number was meant for. Pure functions |
 | `server/names.js` | how names sound in Hindi and English letters: wrong names, who is speaking, closings, and the words that only ask for the email. Pure functions |
 | `server/prompts.js` | every prompt, and reading the form names back |
+| `public/letters.js` | the letters with blanks: every printed word in English and Hindi, the hints and the questions. Shared with the server |
+| `public/filled.js` | such a letter on screen |
+| `server/fill.js` | such a letter: what the model is asked, and what code checks and works out. Pure functions |
 | `server/letter.js` | what is asked about a photographed letter, and what code checks in the answer. Pure functions |
 | `server/numbers.js` | hides long numbers from language models. Pure functions |
 | `server/sarvam.js` | the Sarvam calls |
@@ -119,7 +123,15 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **After "Regards, Aryaman" the email is finished** (`#signedOff`). What comes next is shown only once Clef has checked it at the pause, also when 105B took it for the message. The limit is `ASIDE`, as everywhere: at 0.5 it lost "aur haan, meri behen bhi nahi aayegi". "Mummy ko mat batana" is still lost there.
 - **Letters are written with no randomness** (temperature 0). At 0.3 a letter now and then left out a date.
 - **"Isko Priya ko bhej do" sends the form, by code** (`withForm`). An example for it made "jagah ko kar do Rajasthan" fail 5 times in 12.
-- **With no photo given, `/reply` is the email page** (`#hasLetter`, `data-letter`). It used to listen and keep the email hidden, and the user took it for broken.
+- **`/reply` opens on four papers** (`data-letters` on the page: pick, photo, filled). The fourth, "I got a letter", is the page that was there before.
+- **A letter with blanks has fixed wording, and the model only fills the blanks.** Writing the whole letter, it turned "my mother" into "your mother" in both tries. Whose letter it is comes from a fixed list (`RELATIONS`).
+- **Each reading of such a letter gets everything said for it** (`#fill`, `#told`), with the app's questions written in between. It is short, and corrections then need no rules of their own.
+- **The model is asked for the Hindi first, then the English.** English first, it dropped birthday messages and wrote about "him" to the person themselves. `toThem` turns उनकी into आपकी before it reads them.
+- **Days are worked out by code** (`leaveDays` and `visitDay` in `fill.js`), and a day nobody named is dropped. So is a name that sounds like nothing said.
+- **Someone who types is asked for a missing blank too,** on screen, because such a letter cannot go without it.
+- **A name said for such a letter is not remembered.** "Love, Papa" must not sign the next email.
+- **Their own sign-off is not used in it.** The closing is part of the fixed wording.
+- **With no photo given, "I got a letter" is the email page** (`#hasLetter`, `data-letter`). It used to listen and keep the email hidden, and the user took it for broken.
 - **Once a photo is given, everything said on `/reply` is the answer,** so 105B is never asked to read it, only to write the letter (28 Dec). The hint keeps its place until the first words, then the email takes it.
 - **The last day to answer comes from the letter's own sentence, by code** (`dueOf`), or not at all. "Within 7 working days" and "of receiving this letter" give the sentence and no date. The number, address and dates Gemma copies are dropped unless Sarvam Vision's print has them too (`parseLetter`), so without the print there is no date card.
 - **A letter's reference is hidden whole** (`Numbers.keep`). `mask` tidied "THC/26/40817" into "THC/2640817".
@@ -212,6 +224,12 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **The microphone hears the app's voice.** Saaras wrote its question down word for word in all five languages tried. The page stays silent for the voice and a moment after (`tail`), and the server cuts what still gets through.
 - **Partials spell numbers out in the person's own script,** so every language needs its digit words in `numbers.js`, or they reach the model unhidden.
 - **`\b`, `\w` and `\W` know no Indian letters.** Use `wordOf` in `answers.js`, and look for names that hold the word: को is in कोमल, નામ is in સરનામું (address).
+- **`#last.changes` must stay a list,** also for a letter with blanks, which keeps its own in `#last.found`. As an object, a stranger's `clear` message would have taken the server down for everyone (found before it went live).
+- **Hindi headings need `line-height` 1.3 or more,** or the marks above the letters are cut off in a box that scrolls.
+- **Read such letters by eye, not only by pattern.** A script passed "I will come home" when Sunil was asked to come, and "he" for a daughter.
+- **An example letter must say something odd.** With "I miss you" and "I will call in the evening" in an example, 105B put both into other people's wishes. Now it is her voice and a train.
+- **"kal chahiye, nahi parson" is put right by code** (`NOT_TOMORROW`). So are "he" for a daughter, a visit "tomorrow", and leave "yesterday".
+- **Left over in the letters with blanks:** the reason is sometimes missed, so the app asks. Before an operation becomes "for operation". A few Hindi lines keep an English word. "मम्मी की तरफ से" is not always taken as the sender.
 - **105B is shown no "drop"** (`withoutTicks`), or "nahi, picnic rehne do" makes it bring the picnic back.
 - **A form coming or going must abort the reading in flight** (`#readAgain`), or answers land on the wrong form.
 - **The page's CSP blocks inline styles.** Use classes, or set `.style` from a script.
