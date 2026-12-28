@@ -92,6 +92,7 @@ export class Session {
   #signedOff; // the email they last closed with "Regards, Aryaman"
   #page = 'form'; // or email, date or reply. The form page takes the first three
   #letter; // what the letter being answered says
+  #hasLetter = false; // until a photo is given, the reply page writes an email like the email page
   #elsewhere; // what they were last told belongs on another page
   talking = false;
 
@@ -221,11 +222,11 @@ export class Session {
   }
 
   /** What this page leaves to another one, by the name the person is told. */
-  #notHere(change) { return NOT_HERE[this.#page]?.[change.blank === 'attach' ? 'attach' : (change.id ?? change.drop).replace(/\d+$/, '')]; }
+  #notHere(change) { return NOT_HERE[this.#page === 'reply' && !this.#hasLetter ? 'email' : this.#page]?.[change.blank === 'attach' ? 'attach' : (change.id ?? change.drop).replace(/\d+$/, '')]; }
 
   async #read(settle) {
     const isRead = settle && this.#last.words === this.#numbers.mask(this.#raw()); // while they caught their breath
-    const isReply = this.#page === 'reply'; // everything said there is the answer, so there is nothing to work out
+    const isReply = this.#page === 'reply' && this.#hasLetter; // everything said is the answer, so there is nothing to work out
     if (!isRead && !isReply && !this.budget.take('read')) return this.#later('read', this.times.retry, () => this.#consider(true));
     clearTimeout(this.#timers.read);
     const raw = this.#raw();
@@ -529,6 +530,7 @@ export class Session {
   /** Reads a photographed letter, then starts the reply to whoever sent it, and a date for the last day to answer. */
   async letter({ photo, language, today }) {
     const within = (ms) => AbortSignal.any([this.#gone.signal, AbortSignal.timeout(ms)]);
+    this.#hasLetter = true;
     this.send({ type: 'letter', state: 'reading' });
     try {
       const text = await this.sarvam.parse(Buffer.from(photo.split(',')[1], 'base64'), within(PRINT_MS)).catch(() => '');
@@ -554,6 +556,7 @@ export class Session {
       this.send({ type: 'letter', state: 'ready', facts });
       this.#work();
     } catch {
+      this.#hasLetter = false;
       if (!this.#gone.signal.aborted) this.send({ type: 'letter', state: 'failed' });
     }
   }

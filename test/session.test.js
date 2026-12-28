@@ -873,6 +873,24 @@ test('an answer said before the letter was read is kept', async (t) => {
   assert.equal(value('mail1', 'about'), 'Papers kal bhej dungi.');
 });
 
+test('with no letter to answer, the reply page writes an email like the email page', async (t) => {
+  const { value, session, until, reads } = await saysInTurn(t, [['Doctor Sharma ko email karo ki reports 30 January tak bhej dein.', 'mail1.to=Doctor Sharma\nmail1.about=reports 30 January tak bhej dein']], 'reply');
+  assert.equal(value('mail1', 'to'), 'Doctor Sharma');
+  assert.equal(value('mail1', 'about'), 'reports 30 January tak bhej dein');
+  const before = reads().length;
+  session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2026-12-28' });
+  session.say('Papers bhi kal bhej dungi.');
+  await until(() => value('mail1', 'about')?.endsWith('Papers bhi kal bhej dungi.'));
+  assert.equal(reads().length, before, 'from the photo on, everything said is the answer');
+});
+
+test('after a letter that could not be read, the reply page writes an email', async (t) => {
+  const { session, value, until } = await setup(t, { text: LETTER, fail: { letter: 503 }, read: () => 'mail1.to=Ravi sir\nmail1.about=main late hoon' }, {}, 'reply');
+  await session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2026-12-28' });
+  session.say('Ravi sir ko email karo ki main late hoon.');
+  await until(() => value('mail1', 'to') === 'Ravi sir');
+});
+
 test('a last day that has gone by, or that the print does not have, makes no date', async (t) => {
   const late = await setup(t, { text: LETTER }, {}, 'reply');
   await late.session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2027-02-01' });
