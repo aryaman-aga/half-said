@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { asHeard, closing, isMyself, latin, soundsSame, speaking } from '../server/names.js';
+import { asHeard, closing, isMyself, latin, soundsSame, speaking, withoutGreeting } from '../server/names.js';
 
 const heard = (value, words, desk = { papers: {} }) => { const c = asHeard({ id: 'mail1', blank: 'to', value }, { desk, words }); return `${c.blank}=${c.value}`; };
 
@@ -58,4 +58,21 @@ test('who is speaking is heard in the same breath as the email', () => {
   assert.equal(speaking('Hi, I am Rahul. Email Ravi sir'), 'Rahul');
   assert.equal(speaking('हेलो, मेरा नाम Rahul Sharma है और Ravi sir को email करो'), 'Rahul Sharma');
   for (const words of ['main sach bol raha hoon', 'मैं झूठ नहीं बोल रहा हूँ', 'main Ravi ko bol raha hoon ki aa jao', 'main Hindi mein bol raha hoon', 'Ravi sir ko email karo ki main Rahul bol raha hoon', 'I am late.', 'This is urgent, email Ravi', 'main kal nahi aaunga']) assert.equal(speaking(words), undefined, words);
+});
+
+test('a greeting said out loud is left to the letter, which has its own', () => {
+  const cases = [
+    ['newspaper नहीं आ रहा है। Hi Rahul, हरमन दिस साइड।', 'Rahul', 'newspaper नहीं आ रहा है। हरमन दिस साइड।'],
+    ['Dear Mrs. Sharma, we have your claim.', 'Doctor Mrs. Sharma', 'we have your claim.'],
+    ['हाय राहुल, कल मत आना।', 'Rahul', 'कल मत आना।'],
+    ['Hello Ravi sir main kal nahi aaunga', 'Ravi sir', 'main kal nahi aaunga'],
+    ['Hello sir, main kal nahi aaunga', 'Ravi sir', 'main kal nahi aaunga'],
+    ['Hello. Kal chhutti hai.', 'Ravi sir', 'Hello. Kal chhutti hai.'], // nobody was greeted
+    ['Hi Rahul, Rahul ki mummy aayi thi.', 'Rahul', 'Rahul ki mummy aayi thi.'],
+    ['Hello Rahul ko bhi bolna.', 'Rahul', 'Hello Rahul ko bhi bolna.'], // about him, not to him
+    ['Hi Meena, kal aana.', 'Rahul', 'Hi Meena, kal aana.'], // someone else
+    ['Priya ne kaha hi Rahul theek hai', 'Rahul', 'Priya ne kaha hi Rahul theek hai'], // "hi" is also a Hindi word
+  ];
+  for (const [said, to, left] of cases) assert.equal(withoutGreeting(said, to), left);
+  assert.equal(withoutGreeting('Hi Rahul, kal aana.'), 'Hi Rahul, kal aana.');
 });

@@ -2,6 +2,7 @@
 import { addressOf, desk, download, fill, isLocked, isSettled, isTyped, kept, linesOf, make, saveNotes, setAddress, setMe, stageOf, stamp, tell, type, unstamp, valueOf, wasOf } from './desk.js';
 import { calendarFile, calendarLink, gmailLink, mailLink, noteText, splitDraft, whatsAppLink, withGaps, withNames } from './handover.js';
 import { approvedForm, checkForm, hasForm } from './form.js';
+import { think, umm } from './umm.js';
 
 const $ = (selector) => document.querySelector(selector);
 const box = $('#cards');
@@ -247,6 +248,12 @@ export function showKept() {
 
 // --- drawing ---
 
+/** Still at work on it: they are talking, or the letter is being written. */
+function isThinking(id) {
+  if (isLocked(id) || desk.papers[id].dropped) return false;
+  return !isSettled(id) || (desk.papers[id].kind === 'mail' && !letterOf(id).isReady && !desk.drafts[id]?.failed && Boolean(valueOf(id, 'about') || valueOf(id, 'attach')));
+}
+
 function paintFoot(card, id, kind) {
   if (isLocked(id)) {
     const change = () => { kept.notes = kept.notes.filter((note) => note.paper !== id); saveNotes(); unstamp(id); };
@@ -266,7 +273,7 @@ function paintFoot(card, id, kind) {
   if (kind === 'event') {
     if (!wait && !valueOf(id, 'what')) wait = 'Say or type what it is.';
     if (!wait && !valueOf(id, 'when')) wait = 'Say or pick a day.';
-    return foot(card, wait, make('p', { textContent: wait }), make('div', { className: 'row' },
+    return foot(card, `${wait}|${isThinking(id)}`, make('p', {}, isThinking(id) && umm(), wait), make('div', { className: 'row' },
       button('Open Google Calendar', () => handOverEvent(id), { disabled: Boolean(wait) }),
       button('Another calendar', () => handOverEvent(id, true), { className: 'quiet', disabled: Boolean(wait) }), aside));
   }
@@ -279,7 +286,8 @@ function paintFoot(card, id, kind) {
   const label = needsForm ? 'Check the form' : hasGmail ? 'Open in Gmail' : 'Open my mail app';
   const isHeard = to && to === desk.papers[id].blanks.address?.value;
   const note = wait || (needsForm ? '' : !to ? 'No address yet. Say it, type it, or add it before you press Send.' : isHeard ? (isReply() ? 'Check the address against the letter.' : 'Check the address. It was heard, not typed.') : '');
-  foot(card, `${label}|${wait}|${note}|${isFailed}`, make('p', { textContent: note }), make('div', { className: 'row' },
+  const isSmall = isThinking(id) && !card.querySelector('.thinking').firstChild; // it is on the empty letter, or down here beside the words
+  foot(card, `${label}|${wait}|${note}|${isFailed}|${isSmall}`, make('p', {}, isSmall && umm(), note), make('div', { className: 'row' },
     button(label, () => (needsForm ? checkForm() : hasGmail ? openGmail(id) : handOverMail(id)), { disabled: Boolean(wait), className: needsForm ? 'quiet' : '' }), // the form has the main button until it is checked
     hasGmail && !needsForm && button('Open my mail app', () => handOverMail(id), { disabled: Boolean(wait), className: 'quiet' }),
     isFailed && button('Try again', () => { delete desk.drafts[id]; tell({ type: 'redraft', id }); paint(); }, { className: 'quiet' }), aside));
@@ -325,6 +333,7 @@ export function paint() {
         fill(input, value);
         input.dataset.stage = isReady ? 'ink' : 'pencil';
       }
+      think(card.querySelector('.thinking'), !body && isThinking(id));
       const goesWith = card.querySelector('.with');
       goesWith.hidden = !valueOf(id, 'attach');
       goesWith.textContent = approvedForm() ? 'The filled form goes with this.' : 'The form goes with this, once you have checked it.';

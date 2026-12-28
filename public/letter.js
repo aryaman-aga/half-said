@@ -1,6 +1,7 @@
 // A letter that came: from a photo, to what it asks and by when. The reply is an ordinary email card.
 import { localDay, make, tell } from './desk.js';
 import { jpegOf, loadPhoto } from './page.js';
+import { think } from './umm.js';
 
 const $ = (selector) => document.querySelector(selector);
 let state = 'none'; // none, reading, ready
@@ -16,6 +17,7 @@ function show(next, problem = '') {
   $('#letter-read').hidden = state === 'none';
   $('#letter-problem').textContent = problem;
   $('#letter-status').textContent = state === 'reading' ? 'Reading the letter… You can start answering now.' : '';
+  think($('#letter-thinking'), state === 'reading');
   $('#letter-check').textContent = state === 'ready' ? 'A computer read this. Check it against the letter.' : 'Your photo';
   $('#letter-box').open = state !== 'ready' || matchMedia('(min-width: 821px)').matches; // on a phone it would push the reply out of sight
   if (state !== 'ready') $('#letter-facts').replaceChildren();

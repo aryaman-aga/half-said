@@ -78,6 +78,7 @@
         </div>
       </div>
       <div class="foot">
+        <div class="thinking" id="form-thinking"></div>
         <p id="form-note" role="status"></p>
         <div class="row">
           <button type="button" id="form-ok">Make the PDF</button>
@@ -107,6 +108,7 @@
     </div>
     <div class="sheet" id="letter-read" hidden>
       <h2 id="letter-title" tabindex="-1">The letter</h2>
+      <div class="thinking" id="letter-thinking"></div>
       <p id="letter-status" role="status"></p>
       <dl id="letter-facts"></dl>
       <details id="letter-box" open>
@@ -138,6 +140,13 @@
   </div>
 </footer>
 
+<template id="umm">
+  <span class="umm" aria-hidden="true">
+    <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#1f5a4a"/><g fill="#cfe2ee"><g class="eyes"><circle cx="11" cy="12" r="2.4"/><circle cx="21" cy="12" r="2.4"/></g><rect class="mouth" x="4" y="19" width="12" height="4" rx="2"/><circle class="dots" cx="20.5" cy="21" r="2"/><circle class="dots" cx="26.5" cy="21" r="2"/></g></svg>
+    <span class="says"><i>umm…</i><i>hmm…</i><i>achha…</i></span>
+  </span>
+</template>
+
 <template id="mail">
   <article class="card mail">
     <h2>Email</h2><p class="early small"></p>
@@ -146,6 +155,7 @@
       <div class="field"><label>Address</label><span><input name="address" type="email" autocomplete="off" placeholder="name@example.com"></span></div>
     </div>
     <div class="field"><label>Subject</label><span><input name="subject" autocomplete="off" maxlength="200"></span></div>
+    <div class="thinking"></div>
     <textarea name="body" rows="7" aria-label="Email text"></textarea>
     <div class="field"><label>Your name</label><span><input name="me" autocomplete="name" maxlength="80"></span></div>
     <p class="with" hidden></p>

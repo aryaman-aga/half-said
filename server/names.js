@@ -89,6 +89,22 @@ export function withoutAsking(about, to = '') {
   return rest;
 }
 
+const GREETING = /(^|[.!?।]\s*)(?:hi|hello|hey|dear|namaste|namaskar|हाय|हेलो|हैलो|डियर|नमस्ते|नमस्कार|प्रिय)\s+((?:[^\s,।!?]+[\s,।!?]*){1,5})/giu;
+/** "Hi Rahul," said in the middle made the real model take what follows for a second letter and stop: 7 of 9 were cut short, 0 of 9 without it. */
+export function withoutGreeting(about, to = '') {
+  const names = to.split(/\s+/).filter(Boolean);
+  return about.replace(GREETING, (all, start, rest) => {
+    const words = rest.match(/[^\s,।!?]+[\s,।!?]*/g);
+    let n = 0;
+    for (let isOver = false; n < words.length && !isOver; n++) {
+      const word = words[n].replace(/[\s,।!?]+$/, '');
+      if (!TITLE.test(word) && !names.some((name) => soundsSame(word.replace(/\.$/, ''), name))) break;
+      isOver = /[,।!?]\s*$/.test(words[n]) || (word.endsWith('.') && !TITLE.test(word));
+    }
+    return !n || AFTER_OTHERS.test(words[n]?.trim() ?? '') && !/[,।!?]\s*$/.test(words[n - 1]) ? all : start + words.slice(n).join('');
+  });
+}
+
 const HINDI = /[\u0900-\u097f]/;
 const inEnglish = (name) => latin(name).replace(/(?<!\S)[a-z]/g, (letter) => letter.toUpperCase());
 

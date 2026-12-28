@@ -152,6 +152,34 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
   [data-for=date] .event .leaf strong { font-size: 7rem; }
 }
 
+/* The logo thinking: it looks up, mutters and lets its dots hop. On a letter still empty it sits on the first lines and takes no room. */
+.thinking:empty { display: none; }
+.card .thinking { position: relative; z-index: 1; height: 0; pointer-events: none; }
+.card .thinking .umm { position: absolute; top: 1.1rem; left: .2rem; }
+.umm { display: inline-flex; align-items: center; gap: .7rem; color: var(--pencil); font: 400 var(--large)/1 var(--hand-face); }
+.umm svg { flex: none; width: 3.5rem; height: 3.5rem; overflow: visible; transform-origin: 50% 100%; animation: ponder 3.4s ease-in-out infinite; }
+.umm svg * { transform-box: fill-box; transform-origin: center; }
+.eyes { animation: look 5.2s ease-in-out infinite; }
+.eyes circle { animation: blink 3.7s linear infinite; }
+.mouth { animation: mutter 1.7s ease-in-out infinite; }
+.dots { animation: hop 1.3s ease-in-out infinite; }
+.dots + .dots { animation-delay: .18s; }
+.says { display: grid; }
+.says i { grid-area: 1 / 1; font-style: normal; opacity: 0; animation: say 6.6s linear infinite; }
+.says i:first-child { opacity: 1; } /* the one that stays when nothing may move */
+.says i:nth-child(2) { animation-delay: 2.2s; }
+.says i:nth-child(3) { animation-delay: 4.4s; }
+.foot .umm { margin-block: -.35rem; vertical-align: middle; } /* beside words it must not make their line taller */
+.foot .umm svg { width: 1.6rem; height: 1.6rem; }
+.foot p .umm { margin-right: .5rem; }
+.foot .umm .says { display: none; }
+@keyframes ponder { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg) translateY(-2px); } }
+@keyframes look { 0%, 34% { transform: translate(-1.5px, -2.5px); } 42%, 76% { transform: translate(2.5px, -3px); } 84%, 92% { transform: none; } 100% { transform: translate(-1.5px, -2.5px); } }
+@keyframes blink { 0%, 93%, 100% { transform: none; } 96.5% { transform: scaleY(.1); } }
+@keyframes mutter { 0%, 55%, 100% { transform: none; } 15% { transform: scale(.55, 1.35); } 30% { transform: scale(.85, .8); } 42% { transform: scale(.6, 1.2); } }
+@keyframes hop { 0%, 45%, 100% { transform: none; } 20% { transform: translateY(-5px); } }
+@keyframes say { 0% { opacity: 0; } 4%, 29% { opacity: 1; } 33.3%, 100% { opacity: 0; } }
+
 /* in the top corner, clear of what is written */
 .stamp { right: 1rem; top: .5rem; z-index: 2; mix-blend-mode: multiply; animation: stamp .22s cubic-bezier(.2, 1.4, .5, 1); pointer-events: none; }
 @keyframes stamp { from { transform: rotate(-9deg) scale(2.1); opacity: 0; } }

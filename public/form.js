@@ -4,6 +4,7 @@ import { findBlanks } from './blanks.js';
 import { onePagePdf } from './handover.js';
 import { drawAnswers, isTicked } from './ink.js';
 import { greyOf, jpegOf, loadPhoto, numbered, straighten } from './page.js';
+import { think } from './umm.js';
 
 const $ = (selector) => document.querySelector(selector);
 const NEVER = { sign: 'You sign here by hand', photo: 'Paste the photo by hand', office: 'Leave this for the office' };
@@ -82,6 +83,7 @@ async function flatten() {
   $('#blanks').replaceChildren();
   Object.assign($('#canvas'), { width: photo.width, height: photo.height }); // holds the page's place, and clears the last form
   $('#form-note').textContent = 'Finding the blanks…';
+  think($('#form-thinking'), true);
   await settle(); // let the screen change before the heavy work
   page = straighten(photo, corners);
   Object.assign($('#canvas'), { width: page.width, height: page.height });
@@ -258,6 +260,7 @@ function paintBlanks() {
 }
 
 export function paintForm() {
+  think($('#form-thinking'), state === 'reading');
   if (!page || !blanks.length) {
     if (page) $('#form-note').textContent = 'No blanks were found. Try a flatter photo in better light, or add the blanks yourself.';
     if (!page) return;
