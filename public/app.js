@@ -3,6 +3,7 @@ import { openSound } from './audio.js';
 import { paint, showKept } from './cards.js';
 import { connect, desk, localDay, onChange, refresh, sendSound, tell } from './desk.js';
 import { formNews, hasForm, isFormReady, paintForm, startForm } from './form.js';
+import { isLetterReady, isSampleLetter, letterNews, startLetter } from './letter.js';
 
 const $ = (selector) => document.querySelector(selector);
 const PAGES = {
@@ -22,6 +23,12 @@ const PAGES = {
     fresh: 'New date',
     help: 'Say what it is and which day. For example:',
     example: 'Friday ko picnic calendar mein daal do.',
+  },
+  reply: {
+    title: 'Say your answer',
+    fresh: 'Another letter',
+    help: 'In your own words, in any order. For example:',
+    example: 'Discharge summary kal tak bhej dungi, nahi, parso tak. Cancelled cheque is email ke saath hai. Regards, Meera Sharma.',
   },
 };
 const TYPING_REST_MS = 15_000;
@@ -49,8 +56,9 @@ function show() {
   $('#words').hidden = !isMic && !$('#words').textContent; // it stays after Stop
   $('#typed').hidden = isMic;
   $('#language').disabled = mode !== 'idle';
-  $('#fresh').hidden = isMic || !PAGES[page].fresh || !(spoken || Object.keys(desk.papers).length);
+  $('#fresh').hidden = isMic || !PAGES[page].fresh || !(spoken || isLetterReady() || Object.keys(desk.papers).length);
   $('#demo').disabled = mode !== 'idle' || (hasForm() && !isFormReady());
+  $('#demo').hidden = page === 'reply' && !(isSampleLetter() && isLetterReady()); // it answers the sample, and nothing else
 }
 
 function join(typed) {
@@ -163,6 +171,7 @@ const WHY = {
 
 function onMessage(m) {
   formNews(m);
+  letterNews(m);
   switch (m.type) {
     case 'fresh':
       spoken = '';
@@ -195,7 +204,7 @@ function onMessage(m) {
 
 function onLost() {
   rested();
-  for (const id of ['#mic', '#typed', '#demo', '#language', '#fresh']) $(id).disabled = true;
+  for (const id of ['#mic', '#typed', '#demo', '#language', '#fresh', '#letter-file', '#letter-sample']) $(id).disabled = true;
   say('The connection dropped. Finish what is here first, because reloading to talk again clears it.');
 }
 
@@ -218,6 +227,7 @@ onChange(paintForm);
 onChange(show);
 for (const part of ['title', 'help', 'example']) $(`#hint-${part}`).textContent = PAGES[page][part];
 startForm();
+startLetter();
 showKept();
 connect({ onMessage, onLost, onSound: (samples) => { if (sound && mode === 'talking') sound.play('question', samples); } });
 document.fonts.ready.then(refresh); // the page picture is drawn, so it needs the handwriting to have arrived

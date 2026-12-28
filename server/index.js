@@ -29,7 +29,7 @@ const PING_MS = 25_000; // keeps hosting proxies from closing a quiet socket
 const PAPER = /^(?:form|(?:mail|event|note)\d{1,3})$/;
 const isLanguage = (code) => Object.hasOwn(LANGUAGES, code);
 const BLANK = /^(?:to|about|attach|language|body|subject|what|when|time|place|title|as|\d{1,3})$/;
-const PAGES = ['form', 'email', 'date'];
+const PAGES = ['form', 'email', 'date', 'reply'];
 const SHAPES = ['box', 'line', 'comb', 'tick'];
 const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 const isText = (s, most = MAX_TEXT) => typeof s === 'string' && s.length <= most;
@@ -148,6 +148,12 @@ export function createApp({ sarvam, limits: given = {} }) {
           const message = refusal('form', visitor);
           if (message) return send({ type: 'refused', what: 'form', message });
           return void session.form({ language: isLanguage(m.language) ? m.language : undefined, plain: m.plain, marked: m.marked, blanks: m.blanks.map(({ n, type, cells }) => ({ n, type, cells: isNumber(cells) ? cells : 0 })) });
+        }
+        case 'letter': {
+          if (!isPhoto(m.photo) || !isDay(m.today) || !isLanguage(m.language)) return;
+          const message = refusal('form', visitor);
+          if (message) return send({ type: 'refused', what: 'letter', message });
+          return void session.letter({ photo: m.photo, today: m.today, language: m.language });
         }
         case 'clear': return session.clearForm();
         case 'fresh': { // "New email". A new session, so nothing late from the old one can reach the new page

@@ -90,6 +90,9 @@ export class Numbers {
     return this.#tokens.get(value);
   }
 
+  /** For a reference copied from a letter: hidden whole, and given back letter for letter. */
+  keep(value) { return this.#token(value); }
+
   /** `open` means the person is still talking, so a number at the end may not be complete yet. */
   mask(text, open = false) {
     let source = text.normalize('NFC');

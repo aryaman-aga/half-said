@@ -38,11 +38,13 @@ function isOtherName(written, heard) {
 
 const TITLE = /^(?:mr|mrs|ms|miss|dr|doctor|prof|professor|shri|smt|sir|madam|डॉक्टर|डॉ|मिस्टर|मिसेज|मिस|प्रोफेसर|श्री|श्रीमती)\.?$/i;
 const RESPECT = '(?:sir|madam|ma\'?am|sahab|saab|ji|bhai|didi|uncle|aunty|सर|साहब|साब|मैम|मैडम|जी|भाई|दीदी|अंकल|आंटी)';
-const RESPECTFUL = new RegExp(`^${RESPECT}$`, 'i');
+export const RESPECTFUL = new RegExp(`^${RESPECT}$`, 'i');
 const TO_SOMEONE = new RegExp(`([\\u0900-\\u0963]+)(?:\\s+${RESPECT})?\\s+(?:को|ko)(?=[\\s.,।]|$)`, 'giu');
 const I_AM = /^(?:मैं|मै|main|mai|mein|i'?m|am|is)$/i; // "is" as in "this is"
 /** The real model once took "mere ko ek email likhni hai" for an email to Main. */
 export const isMyself = (name) => /^(?:me|i|main|mai|mein|mujhe|mer[aei]|myself|मैं|मै|मुझे|मेर[ाेी])(?:\s+(?:ko|को))?$/i.test(name.trim());
+/** "Usko dhool se allergy hai" was once read as an email to Usko. */
+export const isPronoun = (name) => /^(?:usk[aeio]|isk[aeio]|use|ise|usse|isse|unk[aeio]|ink[aeio]|unhe|unse|him|her|them|उस(?:को|की|का|के|से|े)|इस(?:को|की|का|के|से|े)|उन(?:को|की|का|के|से|हें))$/i.test(name.trim());
 const AFTER_OTHERS = /^(?:को|से|का|की|के|ने|ko|se|ka|ki|ke|ne)$/i;
 const SIGN_OFF = /(?:^|[.!?।]\s*)(?:yours?|योर|from|(?:(?:with|warm|best|kind|lovingly|thanks and) )*regards|sincerely|with love|love|aapk[aei]|tumhar[aei]|आपक[ाीे]|तुम्हार[ाीे])[\s,]+(?:[^\s.!?।]+\s*){1,4}[.!।]?$/iu;
 

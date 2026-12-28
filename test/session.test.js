@@ -773,6 +773,119 @@ test('a subject nobody said is left out', async (t) => {
   assert.equal(value('mail1', 'about'), 'iPhone 17 lena hai');
 });
 
+test('a form answer the reading takes for the message goes on the form', async (t) => {
+  const { fake, session, value, until, sent } = await setup(t, { names });
+  await session.form(FORM);
+  fake.names = names;
+  fake.read = () => 'form.1=Diya Mehta\nmail1.to=Rohan sir\nmail1.attach=form';
+  session.say('Diya Mehta. Yeh form Rohan sir ko email kar do.');
+  await until(() => value('mail1', 'to') === 'Rohan sir');
+  await until(() => sent.some((m) => m.type === 'words' && m.said));
+  // With the email in sight the real model says "message". Shown only the form, it finds the blank.
+  fake.read = (prompt) => (prompt.includes('mail1.to') ? 'mail1.about=Diya Mehta. Usko dhool se allergy hai.' : 'form.2=dhool se allergy');
+  session.say('Usko dhool se allergy hai.');
+  await until(() => value('form', '2') === 'dhool se allergy');
+  assert.equal(value('mail1', 'about'), undefined);
+});
+
+test('what was said beside a form answer is kept for the email', async (t) => {
+  const { fake, session, value, until, sent } = await setup(t, { names });
+  await session.form(FORM);
+  fake.read = () => 'mail1.to=Rohan sir\nmail1.attach=form';
+  session.say('Yeh form Rohan sir ko email kar do.');
+  await until(() => sent.some((m) => m.type === 'words' && m.said));
+  fake.read = (prompt) => (prompt.includes('mail1.to') ? 'mail1.about=Usko dhool se allergy hai aur bus nahi chahiye.' : 'form.2=dhool se allergy hai');
+  session.say('Usko dhool se allergy hai aur bus nahi chahiye.');
+  await until(() => value('form', '2') === 'dhool se allergy hai');
+  assert.equal(value('mail1', 'about')?.replace(/\.$/, ''), 'bus nahi chahiye');
+});
+
+test('someone the form is about is nobody to write to, and what was said of them goes on the form', async (t) => {
+  const { fake, session, value, until, papers } = await setup(t, { names });
+  await session.form(FORM);
+  fake.read = (prompt) => (prompt.includes('Diya Mehta. Usko') ? 'form.1=Diya Mehta\nmail1.to=Usko' : 'form.2=yes');
+  session.say('Diya Mehta. Usko dhool se allergy hai.');
+  await until(() => value('form', '2') === 'dhool se allergy hai');
+  assert.equal(value('form', '1'), 'Diya Mehta');
+  assert.equal(papers().mail1, undefined);
+});
+
+test('a message said with a form on the desk stays a message', async (t) => {
+  const { fake, session, value, until, sent } = await setup(t, { names });
+  await session.form(FORM);
+  fake.read = () => 'mail1.to=Rohan sir\nmail1.attach=form';
+  session.say('Yeh form Rohan sir ko email kar do.');
+  await until(() => sent.some((m) => m.type === 'words' && m.said));
+  fake.read = (prompt) => (prompt.includes('mail1.to') ? 'mail1.about=Main kal nahi aa paungi.' : 'event1.what=Main kal nahi aa paungi');
+  session.say('Main kal nahi aa paungi.');
+  await until(() => value('mail1', 'about') === 'Main kal nahi aa paungi.');
+});
+
+test('a correction of the name keeps what else was corrected', async (t) => {
+  const first = ['Farhan bhai ko likho ki woh projector saath le aaye.', 'mail1.to=Farhan bhai\nmail1.about=woh projector saath le aaye'];
+  for (const about of ['', '\nmail1.about=woh projector saath le aaye']) {
+    const { value } = await saysInTurn(t, [first, ['Nahi, Farhan nahi, Imran ko bhejo, aur projector ki zaroorat nahi hai.', `mail1.to=Imran${about}`]]);
+    assert.equal(value('mail1', 'to'), 'Imran');
+    assert.equal(value('mail1', 'about'), 'woh projector saath le aaye. Nahi, projector ki zaroorat nahi hai');
+  }
+  const { value } = await saysInTurn(t, [first, ['Arre nahi nahi sorry, Imran ko bhejo.', 'mail1.to=Imran']]);
+  assert.equal(value('mail1', 'about'), 'woh projector saath le aaye');
+});
+
+const LETTER = 'Tarang Health Cover\n21 December 2026\nClaim no. THC/26/40817\nPlease send them by 8 January 2027.\nclaims@taranghealth.example';
+const answerLetter = async (t, options = {}) => {
+  const all = await setup(t, { text: LETTER, ...options }, {}, 'reply');
+  await all.session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2026-12-28' });
+  return all;
+};
+
+test('a letter starts a reply to its sender, and a date for the last day', async (t) => {
+  const { sent, value, papers } = await answerLetter(t);
+  assert.equal(value('mail1', 'to'), 'Tarang Health Cover');
+  assert.equal(value('mail1', 'address'), 'claims@taranghealth.example');
+  assert.equal(value('event1', 'when'), '2027-01-08');
+  assert.equal(papers().mail1.blanks.to.stage, 'ink');
+  assert.equal(sent.findLast((m) => m.type === 'letter').facts.reference, 'THC/26/40817');
+});
+
+test('everything said on the reply page is the answer, and it is written while they talk', async (t) => {
+  const { fake, session, sent, value, until, reads } = await answerLetter(t);
+  session.typing('Discharge summary main parso tak bhej dungi aur cheque');
+  await until(() => sent.some((m) => m.type === 'draft' && m.id === 'mail1'), 'a letter before they finish');
+  session.say('Discharge summary main parso tak bhej dungi aur cheque saath hai.');
+  await until(() => value('mail1', 'about') === 'Discharge summary main parso tak bhej dungi aur cheque saath hai.');
+  session.say('Mera number wahi hai.');
+  await until(() => value('mail1', 'about')?.endsWith('Mera number wahi hai.'));
+  assert.match(value('mail1', 'about'), /^Discharge summary/);
+  assert.equal(value('mail1', 'to'), 'Tarang Health Cover');
+  assert.equal(reads().length, 0, 'nothing to work out, so 105B is only asked for the letter');
+  assert.ok(!fake.requests.some((r) => r.kind === 'draft' && r.prompt.includes('40817')), 'its number is hidden too');
+  await until(() => fake.requests.some((r) => r.kind === 'draft' && /THE LETTER:\nAbout: claim for Meera Sharma/.test(r.prompt)));
+});
+
+test('an answer said before the letter was read is kept', async (t) => {
+  const { session, value, until } = await setup(t, { text: LETTER, delay: { letter: 60 } }, {}, 'reply');
+  const reading = session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2026-12-28' });
+  session.say('Papers kal bhej dungi.');
+  await until(() => value('mail1', 'about') === 'Papers kal bhej dungi.');
+  await reading;
+  assert.equal(value('mail1', 'to'), 'Tarang Health Cover');
+  assert.equal(value('mail1', 'about'), 'Papers kal bhej dungi.');
+});
+
+test('a last day that has gone by, or that the print does not have, makes no date', async (t) => {
+  const late = await setup(t, { text: LETTER }, {}, 'reply');
+  await late.session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2027-02-01' });
+  assert.equal(late.papers().event1, undefined);
+  const { papers } = await answerLetter(t, { text: 'Tarang Health Cover' });
+  assert.equal(papers().event1, undefined);
+});
+
+test('a letter that cannot be read says so', async (t) => {
+  const { sent } = await answerLetter(t, { fail: { letter: 503 } });
+  assert.equal(sent.at(-1).state, 'failed');
+});
+
 test('"mere ko" is nobody to write to', async (t) => {
   const { papers } = await saysInTurn(t, [['haan mere ko ek email likhni hai.', 'mail1.to=Main']]);
   assert.equal(papers().mail1?.blanks.to, undefined);

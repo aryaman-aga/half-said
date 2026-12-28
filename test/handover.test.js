@@ -90,6 +90,9 @@ test('an answer shrinks to its box, and wraps where the box is tall', () => {
 
 test('letters go one to a square, and an answer too long for the squares is never cut', () => {
   assert.deepEqual(combLetters('12/03/2015', 8), [...'12032015']);
+  assert.equal(combLetters('14 August 2017', 8).join(''), '14082017');
+  assert.equal(combLetters('4/3/2015', 8).join(''), '04032015');
+  assert.equal(combLetters('14 August 2017', 6).join(''), '140817');
   assert.deepEqual(combLetters('ASHA RAO', 12), [...'ASHA RAO']);
   assert.equal(combLetters('98765432101', 10), null);
   assert.equal(combLetters('रवि', 5).length, 2, 'a Hindi letter keeps its vowel sign');

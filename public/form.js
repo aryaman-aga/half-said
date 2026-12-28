@@ -270,6 +270,7 @@ export function paintForm() {
         : state === 'failed' ? 'This form could not be read, so talking cannot fill it. Tap a blank to type, or use another form.'
           : isSkipping && needed.length ? `The form still asks for: ${needed.join(', ')}.`
             : names ? `${names} ${names === 1 ? 'answer' : 'answers'} to check, marked in red.`
+              : needed.length && inState('filled').length ? `Still needed: ${needed.join(', ')}. Say it, or tap the blank to type.`
               : empty ? `${empty} ${empty === 1 ? 'blank is' : 'blanks are'} empty. Say the answers, or tap one to type.` : 'Every blank is filled.';
     if (!needed.length) isSkipping = false;
   }

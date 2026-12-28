@@ -10,6 +10,7 @@ const cards = new Map(); // paper ID to its element
 let half = null; // an address still being typed: { id, name, before }
 let isSharing = false; // the share sheet is open, so a second press must not start another
 const hasGmail = !matchMedia('(hover: none) and (pointer: coarse)').matches; // on a phone the link opens the inbox, not the letter. Its mail app does better
+const isReply = document.documentElement.dataset.for === 'reply';
 const BLANKS = { mail: ['to'], event: ['what', 'when', 'time', 'place'], note: ['title'] };
 
 const eventOf = (id) => Object.fromEntries(BLANKS.event.map((blank) => [blank, valueOf(id, blank)]));
@@ -273,11 +274,11 @@ function paintFoot(card, id, kind) {
   const isFailed = desk.drafts[id]?.failed && !isTyped(id, 'body');
   const needsForm = valueOf(id, 'attach') && !approvedForm();
   if (!wait && isFailed) wait = 'The email could not be written. Try again, or type it yourself.';
-  if (!wait && !isReady) wait = valueOf(id, 'about') || valueOf(id, 'attach') ? 'Writing…' : 'Say or type what it is about.';
+  if (!wait && !isReady) wait = valueOf(id, 'about') || valueOf(id, 'attach') ? 'Writing…' : isReply ? 'Say or type your answer.' : 'Say or type what it is about.';
   if (!wait && needsForm && !hasForm()) wait = 'Add the form first.';
   const label = needsForm ? 'Check the form' : hasGmail ? 'Open in Gmail' : 'Open my mail app';
   const isHeard = to && to === desk.papers[id].blanks.address?.value;
-  const note = wait || (needsForm ? '' : !to ? 'No address yet. Say it, type it, or add it before you press Send.' : isHeard ? 'Check the address. It was heard, not typed.' : '');
+  const note = wait || (needsForm ? '' : !to ? 'No address yet. Say it, type it, or add it before you press Send.' : isHeard ? (isReply ? 'Check the address against the letter.' : 'Check the address. It was heard, not typed.') : '');
   foot(card, `${label}|${wait}|${note}|${isFailed}`, make('p', { textContent: note }), make('div', { className: 'row' },
     button(label, () => (needsForm ? checkForm() : hasGmail ? openGmail(id) : handOverMail(id)), { disabled: Boolean(wait), className: needsForm ? 'quiet' : '' }), // the form has the main button until it is checked
     hasGmail && !needsForm && button('Open my mail app', () => handOverMail(id), { disabled: Boolean(wait), className: 'quiet' }),
@@ -339,7 +340,8 @@ export function paint() {
     }
     setStamp(card, isLocked(id));
     paintFoot(card, id, kind);
-    follow(card, id);
+    card.hidden = isReply && kind === 'mail' && !isLocked(id) && !valueOf(id, 'about') && !isTyped(id, 'body'); // the hint has its place until they answer
+    if (!isReply || kind === 'mail') follow(card, id);
   }
-  hint.hidden = cards.size > 0;
+  hint.hidden = [...cards.values()].some((card) => !card.hidden && !(isReply && card.matches('.event')));
 }

@@ -1,6 +1,6 @@
 // The papers on the desk, and every rule about what speech may change. Pure functions, no network.
 import { isTicked } from '../public/ink.js';
-import { closing, plain, sound, soundsSame } from './names.js';
+import { closing, plain, RESPECTFUL, sound, soundsSame } from './names.js';
 
 const BLANKS = {
   mail: ['to', 'address', 'about', 'subject', 'attach', 'language', 'me'], // `withSubject` makes the subject part of the message
@@ -148,7 +148,7 @@ export function apply(base, changes) {
 }
 
 const CALENDAR = /calend[ae]r|remind|yaad dila|कैले(?:ं|ण्|न्)डर|रिमाइंड|याद दिला/i;
-const MAIL_WORD = /mail|मेल/i;
+export const MAIL_WORD = /mail|मेल/i;
 const ANOTHER = /(?:another|second|separate|new|ek aur|d[ou]+sr[aei]|alag|एक और|दूसर[ाीे]|अलग|नय[ाी])\s+(?:(?:se|से)\s+)?(?:e-?mail|mail|ई-?मेल|मेल)/i;
 /** "Client ko bhi bata dijiyega" asks the reader to tell the client. It is no email to the client. */
 const asksReader = (words) => !MAIL_WORD.test(words) && /(?:^|\s)(?:बता|कह|बोल|दे|bata|keh|bol|de)\s*(?:दीजि|देना|dij|dena)|\b(?:please|also|kindly) (?:tell|ask|inform|let)\b/i.test(words);
@@ -179,6 +179,16 @@ function withSubject(changes, words) {
   });
 }
 
+/** "Farhan nahi, Imran ko bhejo, aur projector mat laana": the model changes the name and forgets the rest. This is the rest. */
+const FILLER = /^(?:nahi|nahin|nhi|no|not|wait|sorry|arre|are|ruko|matlab|actually|please|haan|ok|नहीं|नही|अरे|रुको|मतलब|सॉरी|हाँ|हां)$/i;
+function besidesTheName(words, names) {
+  const known = names.flatMap((name) => name.split(' ')).filter((word) => !RESPECTFUL.test(word)).map(plain);
+  const parts = words.split(/[,.!?।]+|\s(?:aur|and|और)\s/iu).map((part) => part.trim());
+  const isName = (part) => plain(part).split(' ').some((word) => known.some((name) => soundsSame(word, name)));
+  const rest = parts.filter((part) => part.split(/\s+/).filter((word) => !FILLER.test(word)).length > 2 && !isName(part));
+  return rest.length ? `Nahi, ${rest.join(', ')}` : ''; // so the letter knows it takes something back
+}
+
 /** A pause does not end an email: what comes next goes on with it, until they name someone else or ask for another one.
  *  The real model often begins a new email there, takes a meeting in the message for a calendar entry, or writes only the newest
  *  words as the message. So code decides, and adds their own words to what the message already says. The letter sorts out corrections. */
@@ -206,11 +216,16 @@ export function goOn(base, changes, words) {
   if (signed) asked.push({ id: signed, blank: 'me', value: me });
 
   const isOnlyMessage = asked.every((c) => c.id === letter && (['about', 'me'].includes(c.blank) || plain(base.papers[c.id]?.blanks[c.blank]?.value ?? '') === plain(c.value)));
+  const old = base.papers[letter]?.blanks.to?.value;
+  const to = asked.findLast((c) => c.id === letter && c.blank === 'to')?.value;
+  const isRenamed = old && to && message(letter) && plain(old) !== plain(to) && asked.every((c) => c.id === letter && ['to', 'about', 'me'].includes(c.blank));
+  const rest = isRenamed && besidesTheName(said, [old, to]);
+  if (rest && !asked.some((c) => c.blank === 'about')) asked.push({ id: letter, blank: 'about', value: rest });
   const isOld = (text, before) => plain(before).endsWith(plain(text.replace(/^…/, '')));
   return asked.map((change) => {
     const before = change.blank === 'about' && message(change.id);
     if (!before) return change;
-    const more = asked.findLast((c) => c.id === change.id && c.blank === 'about' && !isOld(c.value, before))?.value; // it may write the old message out as well
+    const more = rest || asked.findLast((c) => c.id === change.id && c.blank === 'about' && !isOld(c.value, before))?.value; // it may write the old message out as well
     return { ...change, value: said && more ? add(before, isOnlyMessage ? said : more) : before };
   });
 }

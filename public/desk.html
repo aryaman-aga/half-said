@@ -92,6 +92,29 @@
     </div>
   </section>
 
+  <section id="letter" aria-labelledby="letter-start-title">
+    <div class="sheet start" id="letter-start">
+      <div class="sample" aria-hidden="true"><img src="sample-letter.svg" alt="" width="1400" height="1980"></div>
+      <h2 id="letter-start-title">Answer a letter</h2>
+      <p>Use a photo of a letter or notice you received, one page long. You see what it asks and by when, then say your answer.</p>
+      <div class="row">
+        <label class="button"><input type="file" accept="image/*" id="letter-file">Choose a photo</label>
+        <button type="button" class="quiet" id="letter-sample">Use a sample letter</button>
+      </div>
+      <p class="problem" id="letter-problem" role="alert"></p>
+      <p class="small">The photo goes to Sarvam, which may keep it for 45 days. Cover any number you do not want to share.</p>
+    </div>
+    <div class="sheet" id="letter-read" hidden>
+      <h2 id="letter-title" tabindex="-1">The letter</h2>
+      <p id="letter-status" role="status"></p>
+      <dl id="letter-facts"></dl>
+      <details id="letter-box" open>
+        <summary id="letter-check"></summary>
+        <div id="letter-photo" role="img" aria-label="Your photo of the letter"></div>
+      </details>
+    </div>
+  </section>
+
   <section id="cards" aria-label="Emails and dates">
     <div class="hint" id="hint">
       <h2 id="hint-title"></h2>

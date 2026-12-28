@@ -4,8 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f5a4a">
-<title>Half-Said: fill forms and write emails by talking</title>
-<meta name="description" content="Say what goes on the form and who should get it, in Hindi, English or nine more Indian languages. Half-Said fills the form and writes the email while you are still speaking.">
+<title>Half-Said: talk, and the form fills itself in</title>
+<meta name="description" content="Photograph a paper form or a letter and say your answers, in Hindi, English or nine more Indian languages. Half-Said fills the form and writes the email while you are still speaking.">
+<meta property="og:title" content="Talk, and the form fills itself in">
+<meta property="og:description" content="Photograph a paper form or a letter and say your answers, in Hindi, English or nine more Indian languages. Half-Said fills the form and writes the email while you are still speaking.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://halfsaid.onrender.com/">
+<meta property="og:image" content="https://halfsaid.onrender.com/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,101 +29,119 @@
 <main id="main">
   <section class="hero">
     <div class="pitch">
-      <h1>Fill forms and write emails by talking</h1>
-      <p>They fill in while you are still speaking, in Hindi, English or nine more Indian languages. You check and send everything yourself.</p>
+      <h1>Talk, and the form fills itself in</h1>
+      <p>Take a photo of a paper form, or of a letter you have to answer. Say it once, the way you talk. If you change your mind halfway, the paper changes too.</p>
       <div class="row">
         <a class="button paper-button" href="form">Fill a form</a>
-        <a class="button on-mat" href="email">Write an email</a>
+        <a class="button on-mat" href="reply">Answer a letter</a>
+      </div>
+    </div>
+
+    <div class="scenes">
+      <div class="scene" id="scene-form" role="img" aria-label="A school form and an email filling in from one spoken sentence. Class five is corrected to six, and the email changes from Ravi sir to Priya ma'am.">
+        <div class="crop">
+          <img src="sample-form.svg" alt="" width="1400" height="1980">
+          <span class="answer at-name" data-at="2">Aarav Sharma</span>
+          <span class="answer at-class" data-at="4" data-until="6" data-off>5</span>
+          <span class="answer at-class" data-at="6">6</span>
+          <span class="answer at-father" data-at="11">Rakesh Sharma</span>
+        </div>
+        <div class="letter" data-at="17">
+          <svg class="clip"><use href="#clip"/></svg>
+          <p class="to"><span>To</span> <s class="hand" data-at="17" data-strike="22">Ravi sir</s> <b class="hand" data-at="22">Priya ma’am</b></p>
+          <p class="hand" data-at="25">Hello Priya ma’am,</p>
+          <p class="hand" data-at="26">The form is attached to this email.</p>
+        </div>
+      </div>
+
+      <div class="scene" id="scene-reply" role="img" aria-label="A letter from an insurance company asks for two papers by 29 January. The reply is written from one spoken sentence, and tomorrow is corrected to the day after." hidden>
+        <div class="crop"><img src="sample-letter.svg" alt="" width="1400" height="1980"></div>
+        <div class="due"><span>Last day to answer</span><b>Friday, 29 January</b></div>
+        <div class="letter">
+          <p class="to"><span>To</span> <b class="hand">Claims Desk, Tarang Health Cover</b></p>
+          <p class="hand" data-at="5">I will send the discharge summary by <span data-at="5" data-until="8" data-gone data-off>tomorrow</span><span data-at="8" data-gone>the day after tomorrow</span>.</p>
+          <p class="hand" data-at="14">The cancelled cheque is with this email.</p>
+        </div>
       </div>
     </div>
 
     <div class="strip">
+      <div class="watch" role="group" aria-label="What to watch">
+        <button type="button" aria-pressed="true" data-scene="form">Filling a form</button>
+        <button type="button" aria-pressed="false" data-scene="reply">Answering a letter</button>
+      </div>
       <p class="hand" id="sentence" lang="hi-Latn">Aarav Sharma, class five, nahi, six. Papa ka naam Rakesh Sharma. Yeh form Ravi sir ko email kar do, no wait, Priya ma’am ko.</p>
       <button type="button" class="on-mat" id="replay">Play again</button>
     </div>
-
-    <div class="scene" id="scene" role="img" aria-label="A school form and an email filling in from one spoken sentence. Class five is corrected to six, and the email changes from Ravi sir to Priya ma'am.">
-      <div class="crop">
-        <img src="sample-form.svg" alt="" width="1400" height="1980">
-        <span class="answer at-name" data-at="2">Aarav Sharma</span>
-        <span class="answer at-class" data-at="4" data-until="6" data-off>5</span>
-        <span class="answer at-class" data-at="6">6</span>
-        <span class="answer at-father" data-at="11">Rakesh Sharma</span>
-      </div>
-      <div class="letter" data-at="17">
-        <svg class="clip"><use href="#clip"/></svg>
-        <p class="to"><span>To</span> <s class="hand" data-at="17" data-strike="22">Ravi sir</s> <b class="hand" data-at="22">Priya ma’am</b></p>
-        <p class="hand" data-at="25">Dear Priya ma’am,</p>
-        <p class="hand" data-at="26">The picnic form for Aarav Sharma is attached to this email.</p>
-      </div>
-    </div>
   </section>
 
-  <section aria-labelledby="story-title">
-    <h2 id="story-title">Fill the form, then email it</h2>
-    <div class="pair">
-      <article class="panel form-panel">
-        <h3>The form</h3>
+  <section aria-labelledby="papers-title">
+    <h2 id="papers-title">Four things that wait on your desk</h2>
+    <div class="desk">
+      <article class="job form-job">
+        <div class="picture crop close" aria-hidden="true">
+          <img src="sample-form.svg" alt="" width="1400" height="1980" loading="lazy">
+          <span class="answer at-name">Aarav Sharma</span>
+          <span class="answer at-class">6</span>
+          <span class="answer at-father">Rakesh Sharma</span>
+        </div>
+        <h3>The form nobody has filled in</h3>
         <ol>
-          <li>
-            <div class="picture shot" aria-hidden="true"><div class="tilted"><img src="sample-form.svg" alt="" width="1400" height="1980" loading="lazy"><i></i><i></i><i></i><i></i></div></div>
-            <h4>Take a photo</h4>
-            <p>Use a blank form, one page long.</p>
-          </li>
-          <li>
-            <div class="picture crop close" aria-hidden="true">
-              <img src="sample-form.svg" alt="" width="1400" height="1980" loading="lazy">
-              <span class="answer at-name">Aarav Sharma</span>
-              <span class="answer at-class">6</span>
-            </div>
-            <h4>Say the answers</h4>
-            <p>You check how names are spelled, and sign by hand.</p>
-          </li>
+          <li>Take a photo of the blank form, one page long.</li>
+          <li>Say the answers in any order.</li>
+          <li>Tap each name to confirm its spelling.</li>
+          <li>Print the PDF and sign it, or say who should get it by email.</li>
         </ol>
-        <a class="button quiet" href="form">Fill a form</a>
+        <a class="button" href="form">Fill a form</a>
       </article>
 
-      <svg class="clip big" aria-hidden="true"><use href="#clip"/></svg>
+      <article class="job reply-job">
+        <h3>The letter you have not answered</h3>
+        <p>See what it asks, in your language, and the last day to answer. That day comes from the letter’s own words. If there is none, you are told so.</p>
+        <p>Then say your answer, and the reply is written.</p>
+        <a class="button" href="reply">Answer a letter</a>
+      </article>
 
-      <article class="panel mail-panel">
-        <h3>The email</h3>
-        <ol start="3">
-          <li>
-            <div class="picture" aria-hidden="true"><p class="to"><span>To</span> <s class="hand">Ravi sir</s> <b class="hand">Priya ma’am</b></p></div>
-            <h4>Say who gets it</h4>
-            <p>This works without a form too.</p>
-          </li>
-          <li>
-            <div class="picture" aria-hidden="true"><p class="hand">Regards,<br>Meera Sharma</p><p class="stamp">OK</p></div>
-            <h4>Check it and send</h4>
-            <p>It opens in Gmail or your own mail app. You press Send there.</p>
-          </li>
-        </ol>
-        <a class="button quiet" href="email">Write an email</a>
+      <article class="job mail-job">
+        <h3>The email you keep starting</h3>
+        <p class="to" aria-hidden="true"><span>To</span> <s class="hand">Ravi sir</s> <b class="hand">Priya ma’am</b></p>
+        <p>Say who it is for and what it should say. It opens in Gmail or your mail app, ready to send.</p>
+        <a class="button" href="email">Write an email</a>
+      </article>
+
+      <article class="job date-job">
+        <div class="leaf" aria-hidden="true"><b>Friday</b><strong>1</strong><span class="hand">Picnic</span></div>
+        <div>
+          <h3>The date you will forget</h3>
+          <p class="hand" lang="hi-Latn">“Friday ko picnic calendar mein daal do”</p>
+          <a class="button" href="date">Add a date</a>
+        </div>
       </article>
     </div>
   </section>
 
-  <section aria-labelledby="date-title">
-    <h2 id="date-title">Dates go in your calendar</h2>
-    <div class="date">
-      <div class="leaf" aria-hidden="true"><b>Friday</b><strong>25</strong><span class="hand">Picnic</span></div>
-      <div>
-        <p class="said hand" lang="hi-Latn">“Friday ko picnic calendar mein daal do”</p>
-        <a class="button on-mat" href="date">Add a date</a>
-      </div>
-    </div>
-  </section>
-
-  <section aria-labelledby="privacy-title">
-    <h2 id="privacy-title">Privacy</h2>
-    <ul class="facts">
-      <li>What you say and the blank form go to Sarvam to be read. The filled form stays in your browser.</li>
-      <li>You type Aadhaar, PAN and bank numbers yourself. They stay in your browser.</li>
+  <section aria-labelledby="languages-title">
+    <h2 id="languages-title">Speak the way you do at home</h2>
+    <ul class="languages">
+      <li lang="hi">हिन्दी</li><li>English</li><li lang="bn">বাংলা</li><li lang="gu">ગુજરાતી</li><li lang="kn">ಕನ್ನಡ</li><li lang="ml">മലയാളം</li><li lang="mr">मराठी</li><li lang="or">ଓଡ଼ିଆ</li><li lang="pa">ਪੰਜਾਬੀ</li><li lang="ta">தமிழ்</li><li lang="te">తెలుగు</li>
     </ul>
+    <p class="said">Mixing in English is fine. The nine besides Hindi and English are new, and no native speaker has tried them yet.</p>
+  </section>
+
+  <section aria-labelledby="yours-title">
+    <div class="own">
+      <h2 id="yours-title">What stays with you</h2>
+      <dl>
+        <div><dt>Who presses Send</dt><dd class="hand">You do, in your own mail app</dd></div>
+        <div><dt>Aadhaar, PAN and bank numbers</dt><dd class="hand">You type them. They stay in this browser</dd></div>
+        <div><dt>The filled form</dt><dd class="hand">Never leaves this browser until you send it</dd></div>
+        <div><dt>Your voice and the photo</dt><dd class="hand">Go to Sarvam to be read. It may keep the photo for 45 days</dd></div>
+        <div><dt>Signature</dt><dd class="never">You sign here by hand</dd></div>
+      </dl>
+    </div>
   </section>
 </main>
 
-<footer><p>An independent entry for the Sarvam Year-End Hackathon, powered by Sarvam. The school and people shown are invented.</p></footer>
+<footer><p>An independent entry for the Sarvam Year-End Hackathon, powered by Sarvam. The school, the company and the people shown are invented.</p><a href="https://github.com/aryaman-aga/half-said">Code on GitHub</a></footer>
 </body>
 </html>

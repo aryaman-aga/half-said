@@ -1,14 +1,62 @@
 # Half-Said
 
-Talk once, and the paperwork is written before you finish the sentence. Photograph a paper form and say the answers: it fills in. In the same breath, say who should get it: the email is written with the form attached. A date you mention becomes a calendar entry.
+**Talk, and a paper form fills itself in.** Photograph the form, say the answers, and they appear while you are still speaking. Change your mind mid-sentence and the paper changes too. It also writes the email that carries the form, answers a letter you received, and adds dates to your calendar.
 
 > "Aarav Sharma, class five, nahi, six. Papa ka naam Rakesh Sharma. Yeh form Ravi sir ko email kar do, no wait, Priya ma'am ko."
 
-**Try it: [halfsaid.onrender.com](https://halfsaid.onrender.com).** If nobody has used it for a while, the app behind that page takes about a minute to wake up. "Use a sample form" works without a photo.
+**Try it: [halfsaid.onrender.com](https://halfsaid.onrender.com).** If nobody has used it for a while, the app takes up to a minute to wake up.
 
-**Speak in** Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu or English, or mix in English words. The form fills in English letters. Emails are in English unless you ask, as in "email தமிழில் எழுதுங்க".
+![A school form and an email, filled in from one spoken sentence](public/preview.jpg)
 
-Made for the Sarvam Year-End Hackathon, track Stop Procrastinating. Powered by Sarvam, not made by Sarvam.
+## Try it in 60 seconds, no microphone needed
+
+1. Open [Fill a form](https://half-said.onrender.com/form) and press **Use a sample form**.
+2. Press **Try this example**. It types the sentence above, and more, at talking speed. Watch class 5 become 6, and Ravi sir become Priya ma'am.
+3. Tap a name with a red line to confirm its spelling. **Make the PDF** says what is still missing.
+4. Open [Answer a letter](https://half-said.onrender.com/reply), press **Use a sample letter**, then **Try this example**.
+
+Then press **Start talking** and say it your own way. One person can talk at a time, so you may wait for a turn.
+
+## What Sarvam does here
+
+| Model | Its job | Code |
+|---|---|---|
+| Saaras v4 | hears you, word by word | `listen` in [server/sarvam.js](server/sarvam.js) |
+| Sarvam 105B | turns words into changes, and writes the emails | [server/prompts.js](server/prompts.js), [server/session.js](server/session.js) |
+| Sarvam Vision (Document AI) | reads the print on forms and letters | `parse` in [server/sarvam.js](server/sarvam.js) |
+| Gemma 4 | says what each blank is for, and what a letter asks | [server/prompts.js](server/prompts.js), [server/letter.js](server/letter.js) |
+| Clef | flags blanks it doubts, and tells your message from talk in the room | `#isMessage` in [server/session.js](server/session.js) |
+| Bulbul v4 Flash | asks for a required answer you left out | `speak` in [server/sarvam.js](server/sarvam.js) |
+
+## How it works
+
+- **It reads while you talk.** About once a second, 105B gets the words since your last pause and returns only what changed.
+- **Corrections need no undo.** Each reading starts again from the page as it stood at your last pause, so "Ravi, no wait, Priya" simply ends as Priya.
+- **Code finds the blanks, a model names them.** Image code in your browser finds and numbers every box and line, so a model never guesses where to write.
+- **Code works out dates.** The last day to answer a letter comes from the letter's own sentence, by code. If the sentence cannot be counted, such as "within 7 working days", you see the sentence and no date.
+- **You press Send.** The buttons open Gmail, your mail app or your calendar, or make a PDF. This app sends nothing.
+
+## How well it works
+
+Checked on the real models. Most of these were typed, not spoken.
+
+| What was tried | Result |
+|---|---|
+| Everyday sentences, written the way the microphone writes them | 41 of 43 right |
+| Corrections in the middle of a sentence, nine Indian languages | 18 of 18 |
+| Form and email to the right person, nine languages, spoken by an AI voice | 7 of 9, both misses were misheard names |
+| Letters read: sender, what it asks, last day | 4 of 4, all invented and cleanly printed |
+| First words of the email on screen | 3.1 s before the sentence ended, in one timed run |
+
+**Not tried yet:** photos of real forms and real letters, and the nine newer languages with a native speaker.
+
+**Still goes wrong at times:** rare names are misheard, so every name must be confirmed. A tick can land on the wrong square, so those must be confirmed too. "Bring the projector", taken back later with "no need for it", can leave both sentences in the email.
+
+## What broke, and what we changed
+
+- **One 45-second email became three, and most of the message was lost.** The model rewrote the whole message after every pause and dropped parts. Now code keeps your words, and the model only writes the letter from them.
+- **"Usko dhool se allergy hai" went into the teacher's email, and the form's illness box stayed empty.** Now a sentence like that is asked about a second time, with only the form in sight.
+- **Talk in the room ended up in the email.** Clef now scores such sentences. On 22 it had not seen, it kept 12 of 12 that belonged and left out 9 of 10 that did not.
 
 ## Run it
 
@@ -19,22 +67,24 @@ You need Node 22 or newer and a Sarvam key.
 3. `npm run check` calls each model once and says what works and how fast.
 4. `npm start`, then open http://localhost:3001
 
-**No key?** Run `npm run fake` in one terminal and `SARVAM_API_KEY=fake SARVAM_BASE=http://127.0.0.1:9998 npm start` in another. The stand-in only understands sentences like the examples on the page.
+**No key?** Run `npm run fake` in one terminal and `SARVAM_API_KEY=fake SARVAM_BASE=http://127.0.0.1:9998 npm start` in another. The stand-in only understands sentences like the examples on the page. Its replies to letters are canned.
 
-## How it works
+## Languages
 
-- **It reads while you talk.** Saaras sends words as you say them. About once a second, Sarvam 105B gets the words since your last pause and returns only what changed.
-- **Corrections need no undo.** Each reading starts again from the desk as it stood at your last pause, so "Ravi, no wait, Priya" simply ends as Priya.
-- **Code finds the blanks, a model names them.** Plain image code in your browser finds and numbers every box and line. Sarvam Vision reads the print, Gemma says what each number is for, and Clef flags the names it doubts.
-- **You press Send.** The buttons open Gmail, your own mail app or your calendar, or make a PDF. Nothing is sent by this app.
+Speak in Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu or English, or mix in English words. The form fills in English letters. Emails are in English unless you ask, as in "email தமிழில் எழுதுங்க". A reply is in the language of the letter.
 
 ## What happens to your data
 
 - The photo of the **blank** form goes to Sarvam. Its docs say uploads can be kept for 45 days. The filled page never leaves your browser.
+- The photo of a **letter** you received goes to Sarvam in the same way, with everything printed on it. Cover any number you do not want to share.
 - What you **type** into a blank never leaves your browser.
 - What you **say** goes to Sarvam as sound. Before a language model sees the words, numbers of 6 digits or more are swapped for placeholders. If you pause inside a long number, its first few digits can still get through, so type those instead.
 - The server writes nothing to disk.
 
 ## Tests
 
-`npm test` runs everything in about 4 seconds, with no key and no cost.
+`npm test` runs everything in about 7 seconds, with no key and no cost.
+
+---
+
+Made for the Sarvam Year-End Hackathon, track Stop Procrastinating. Powered by Sarvam, not made by Sarvam. The school, the company and the people in the samples are invented.

@@ -35,9 +35,9 @@ test('the separate front page opens the live app, and keeps no half-working copy
   execFileSync(process.execPath, ['scripts/build-front.js', out]);
   const page = readFileSync(join(out, 'index.html'), 'utf8');
   const links = [...page.matchAll(/<a class="button[^>]*>/g)].map(([tag]) => tag);
-  assert.equal(links.length, 5);
-  for (const tag of links) assert.match(tag, /href="(form|email|date)\/">$/, 'in the same tab, to a waiting page of its own');
-  for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg', 'form/index.html', 'email/index.html', 'date/index.html', 'waking.js', 'wake.js']) assert.ok(existsSync(join(out, file)), file);
+  assert.equal(links.length, 6);
+  for (const tag of links) assert.match(tag, /href="(form|email|date|reply)\/">$/, 'in the same tab, to a waiting page of its own');
+  for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg', 'form/index.html', 'email/index.html', 'date/index.html', 'reply/index.html', 'sample-letter.svg', 'waking.js', 'wake.js']) assert.ok(existsSync(join(out, file)), file);
   assert.ok(!existsSync(join(out, 'desk.html')));
   const waiting = readFileSync(join(out, 'email/index.html'), 'utf8');
   for (const [, link] of waiting.matchAll(/(?:href|src)="([^"]+)"/g)) assert.match(link, /^(?:\/|https:)/, 'it sits one folder down');
@@ -67,6 +67,7 @@ test('a page is for what its address says, and for the form when that says nothi
   };
   assert.deepEqual(open('/email'), ['email', 'Write an email | Half-Said']);
   assert.deepEqual(open('/date'), ['date', 'Add a date | Half-Said']);
+  assert.deepEqual(open('/reply'), ['reply', 'Answer a letter | Half-Said']);
   for (const pathname of ['/form', '/desk.html', '/toString']) assert.deepEqual(open(pathname), ['form', 'Fill a form | Half-Said']);
 });
 
@@ -84,7 +85,7 @@ function openStrip(page = 'form', openSound = () => {}) {
   let answer;
   const around = {
     openSound, paint: nothing, showKept: nothing, desk, localDay: nothing, onChange: nothing, refresh: nothing, sendSound: nothing,
-    formNews: nothing, hasForm: nothing, isFormReady: nothing, paintForm: nothing, startForm: nothing,
+    formNews: nothing, hasForm: nothing, isFormReady: nothing, paintForm: nothing, startForm: nothing, isLetterReady: nothing, isSampleLetter: nothing, letterNews: nothing, startLetter: nothing,
     connect: ({ onMessage }) => { answer = onMessage; },
     tell: (m) => { sent.push(m.text ? `${m.type}: ${m.text}` : m.type); told.push(m); },
     document: { documentElement: { dataset: { for: page } }, querySelector: find, querySelectorAll: () => [], fonts: { ready: Promise.resolve(), load: async () => {} } },

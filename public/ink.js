@@ -7,8 +7,19 @@ const NOT = /^(?:no|nahi|nahin|nhi|not|false|नहीं|नही|ना)?$/i;
 
 export const isTicked = (value) => !NOT.test(value.trim());
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+/** "14 August 2017" as 14082017 for eight squares, or 140817 for six. */
+function dateDigits(text, cells) {
+  const [, d, m, y] = text.trim().match(/^(\d{1,2})(?:st|nd|rd|th)?[\s/.,-]+([a-z]+|\d{1,2})[\s/.,-]+(\d{4})$/i) ?? [];
+  const month = /\d/.test(m) ? Number(m) : MONTHS.indexOf(m?.slice(0, 3).toLowerCase()) + 1;
+  if (!month || ![6, 8].includes(cells)) return null;
+  return [...d.padStart(2, '0'), ...String(month).padStart(2, '0'), ...y.slice(cells === 6 ? 2 : 0)];
+}
+
 /** One letter for each small square, or null when there are more letters than squares. */
 export function combLetters(text, cells) {
+  const date = dateDigits(text, cells);
+  if (date) return date;
   const letters = (s) => [...new Intl.Segmenter('hi', { granularity: 'grapheme' }).segment(s)].map((g) => g.segment);
   const whole = letters(text.trim());
   if (whole.length <= cells && !/\d[/\-.\s]\d/.test(text)) return whole;

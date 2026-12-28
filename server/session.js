@@ -1,8 +1,9 @@
 // One visitor: hears words, decides when to read them, and keeps the desk. Start here.
-import { apply, dayOf, emptyDesk, goOn, isStillSaid, leftOut, mark, openLetter, skipped, parseLine, setForm, steady } from './desk.js';
-import { asHeard, closing, isMyself, latin, speaking, withoutAsking } from './names.js';
+import { apply, dayOf, emptyDesk, goOn, isStillSaid, leftOut, MAIL_WORD, mark, openLetter, skipped, parseLine, setForm, steady } from './desk.js';
+import { asHeard, closing, isMyself, isPronoun, latin, plain, speaking, withoutAsking } from './names.js';
+import { letterPrompt, parseLetter } from './letter.js';
 import { digitsIn, lastRun, Numbers, startsWithDigit } from './numbers.js';
-import { doubts, draftPrompt, isBorrowed, isForm, mayAttach, maySign, namesLanguage, namingPrompt, parseNames, readingPrompt, roomTalk, wasSaid, withForm } from './prompts.js';
+import { asksToWrite, doubts, draftPrompt, isBorrowed, isForm, LANGUAGES, mayAttach, maySign, namesLanguage, namingPrompt, parseNames, readingPrompt, roomTalk, wasSaid, withForm } from './prompts.js';
 
 const TIMES = {
   gap: 1200, // between two readings
@@ -89,7 +90,8 @@ export class Session {
   #day = { today: '', language: 'hi-IN' };
   #speaker = ''; // who they said they are, for an email they ask for later
   #signedOff; // the email they last closed with "Regards, Aryaman"
-  #page = 'form'; // or email or date. The form page takes all three
+  #page = 'form'; // or email, date or reply. The form page takes the first three
+  #letter; // what the letter being answered says
   #elsewhere; // what they were last told belongs on another page
   talking = false;
 
@@ -223,7 +225,8 @@ export class Session {
 
   async #read(settle) {
     const isRead = settle && this.#last.words === this.#numbers.mask(this.#raw()); // while they caught their breath
-    if (!isRead && !this.budget.take('read')) return this.#later('read', this.times.retry, () => this.#consider(true));
+    const isReply = this.#page === 'reply'; // everything said there is the answer, so there is nothing to work out
+    if (!isRead && !isReply && !this.budget.take('read')) return this.#later('read', this.times.retry, () => this.#consider(true));
     clearTimeout(this.#timers.read);
     const raw = this.#raw();
     const words = this.#numbers.mask(raw, !settle);
@@ -236,7 +239,9 @@ export class Session {
     const isAwayMail = (change) => isAway(change) && !change.id?.startsWith('event'); // a date on the email page may still be part of the message
     const isSigned = this.#signedOff !== undefined && this.#signedOff === openLetter(this.#base);
     let isChecked = !isSigned; // what comes after "Regards, Aryaman" is not shown before we know it is no talk in the room
+    const isUnasked = (change) => change.blank === 'about' && this.#base.papers.form && !openLetter(this.#base) && !asksToWrite(words);
     const wanted = (changes) => {
+      if (!settle) changes = changes.filter((change) => !isUnasked(change)); // it may belong on the form, see #forForm
       const all = this.#signed(goOn(this.#base, changes.filter((change) => !isAwayMail(change)), words), words);
       return !isChecked && skipped(this.#base, all, words, true) ? [] : all;
     };
@@ -245,14 +250,16 @@ export class Session {
     const isWhole = !this.#partial; // a finished sentence is heard well enough to be believed at once
     const show = (desk, now) => this.#show(isWhole ? desk : steady(desk, reading.shown, earlier, now));
     try {
-      const messages = readingPrompt({ desk: this.#base, before: this.#before, words, last: this.#lastAnswer(words), asked: this.#asking.text, today: this.#day.today });
+      const messages = !isReply && readingPrompt({ desk: this.#base, before: this.#before, words, last: this.#lastAnswer(words), asked: this.#asking.text, today: this.#day.today });
       const changes = [];
-      const answer = isRead ? this.#last.answer : await this.#lines(messages, reading.abort.signal, (change) => {
+      let about = ''; // "usko", when a sentence about them was read as an email to them
+      const take = (change) => {
         if (isStale()) return;
         if (change.blank === 'about' && isForm(change.value)) Object.assign(change, { blank: 'attach', value: 'form' });
         if (change.blank === 'attach' && !mayAttach({ desk: this.#base, before: this.#before, words })) return;
         if (change.blank === 'address' && !wasSaid(change.value, words)) return;
         if (change.blank === 'to' && (!/\p{L}/u.test(change.value) || isMyself(change.value))) return; // "attaees ka kaam" is no email to 28
+        if (change.blank === 'to' && isPronoun(change.value)) return void (about = plain(change.value));
         if (change.blank === 'subject' && !isStillSaid(change.value, words)) return; // the model's own idea
         if (change.blank === 'me' && !maySign(words)) return;
         if (change.blank === 'language' && !namesLanguage(words)) return;
@@ -262,11 +269,21 @@ export class Session {
         changes.push(change);
         // The lines still to come are taken from the last reading, so nothing blinks out while this one streams in.
         show(mark(reading.shown, on([...this.#last.changes, ...changes])), on(changes));
-      });
+      };
+      if (isReply && !isRead) take({ id: 'mail1', blank: 'about', value: words });
+      const answer = isRead || isReply ? this.#last.answer : await this.#lines(messages, reading.abort.signal, take);
       if (isStale()) return;
-      const kept = isRead ? this.#last.changes : leftOut(this.#base, this.#last.changes, changes)
+      const kept = isRead ? this.#last.changes : isReply ? [] : leftOut(this.#base, this.#last.changes, changes)
         .filter((change) => !['about', 'subject'].includes(change.blank) || isStillSaid(change.value, closing(words).said));
       changes.unshift(...kept);
+      const unasked = settle && (changes.findLast(isUnasked)?.value ?? (about && this.#base.papers.form && closing(words).said.split(/(?<=[.!?।])\s+/).filter((sentence) => ` ${plain(sentence)} `.includes(` ${about} `)).join(' ')));
+      if (unasked) {
+        const { answers, message } = await this.#forForm(unasked, words, changes);
+        if (isStale()) return;
+        const isMade = ({ id, blank }) => id?.startsWith('mail') && !this.#base.papers[id] && !message.length && !MAIL_WORD.test(words)
+          && blank !== 'attach' && !changes.some((c) => c.id === id && c.blank === 'attach'); // an email only the form answer had asked for
+        if (answers.length) changes.splice(0, changes.length, ...changes.filter((change) => !isUnasked(change) && !isMade(change)), ...answers, ...message);
+      }
       const letter = settle && !changes.some(isAwayMail) && skipped(this.#base, wanted(changes), words, isSigned);
       if (letter && await this.#isMessage(letter, words)) changes.push({ id: letter, blank: 'about', value: closing(words).said });
       else if (letter && isSigned) changes.length = 0;
@@ -313,6 +330,31 @@ export class Session {
     const speaker = speaking(words) ?? this.#speaker;
     const id = changes.find((change) => change.id?.startsWith('mail') && !this.#base.papers[change.id])?.id;
     return !id || !speaker || changes.some((change) => change.id === id && change.blank === 'me') ? changes : [...changes, { id, blank: 'me', value: speaker }];
+  }
+
+  /** Asks about a message nobody asked to have written once more, with only the form on the desk. The real model finds the blank then. */
+  async #forForm(about, words, changes) {
+    const none = { answers: [], message: [] };
+    const { form } = this.#base.papers;
+    const said = about.split(/(?<=[.!?।])\s+/).filter((sentence) => isStillSaid(sentence, words)).join(' '); // it may repeat older answers
+    if (!said || !this.budget.take('read')) return none;
+    const isOpen = ({ id, blank }) => id === 'form' && !form.blanks[blank] && !changes.some((c) => c.id === 'form' && c.blank === blank)
+      && form.fields.some((f) => String(f.n) === blank && ['text', 'number', 'date'].includes(f.kind)); // names and ticks it found the first time
+    const found = [];
+    try {
+      await this.#lines(readingPrompt({ desk: { papers: { form } }, before: '', words: said, last: '', today: this.#day.today }), this.#gone.signal, (change) => found.push(change));
+    } catch { return none; }
+    const id = changes.findLast((change) => change.blank === 'about')?.id;
+    const kindOf = (blank) => form.fields.find((f) => String(f.n) === blank).kind;
+    const parts = said.replace(/[.!?।]+$/, '').split(' ');
+    const own = (isPronoun(parts[0]) ? parts.slice(1) : parts).join(' ');
+    const isBare = ({ blank, value }) => kindOf(blank) === 'text' && /^(?:yes|haan|ha|हाँ|हां)$/i.test(value.trim()); // "yes" hides what the allergy is
+    const answers = found.filter(isOpen).map((change) => (own && isBare(change) ? { ...change, value: own } : change));
+    const holds = (text) => answers.some(({ value }) => isStillSaid(value.replace(/^yes, /i, ''), text));
+    const beside = said.split(/(?<=[.!?।])\s+/).filter(holds).flatMap((sentence) => sentence.split(/,|\s(?:aur|and|और)\s/iu)).map((part) => part.trim())
+      .filter((part) => part.split(' ').length > 2 && !holds(part)).join(', '); // "allergy hai aur bus nahi chahiye": nothing said may vanish
+    const more = found.find((c) => c.blank === 'about')?.value ?? beside;
+    return { answers, message: id && more ? [{ id, blank: 'about', value: more }] : [] };
   }
 
   /** The real model answers "none" to one real sentence in six, and to talk in the room. When nobody can tell, the words are kept. */
@@ -399,8 +441,8 @@ export class Session {
       const { about, attach, language } = paper.blanks;
       const used = [about, attach, language].filter(Boolean);
       if (!(about || attach) || (used.some((b) => b.stage === 'pencil') && !this.#maySketch(id, paper.blanks))) continue;
-      const key = JSON.stringify(used.map((b) => b.value.replace(/[\s.,।]+/g, ' ').trim())); // a full stop is no reason to write it again
-      if (this.#drafts.get(id)?.key !== key) this.#draft(id, key, { about: about?.value, to: paper.blanks.to?.value, attach: Boolean(attach), language: language?.value });
+      const key = JSON.stringify([this.#letter?.about, ...used.map((b) => b.value.replace(/[\s.,।]+/g, ' ').trim())]); // a full stop is no reason to write it again
+      if (this.#drafts.get(id)?.key !== key) this.#draft(id, key, { about: about?.value, to: paper.blanks.to?.value, attach: Boolean(attach), language: language?.value, letter: this.#letter });
     }
   }
 
@@ -480,6 +522,40 @@ export class Session {
       if (named.kind === 'text' && fields[i]?.kind === 'name') named.kind = 'name'; // a new label never switches the spelling check off
       if (i < 0) fields.push(named); else fields[i] = named;
     });
+  }
+
+  // --- a letter to answer ---
+
+  /** Reads a photographed letter, then starts the reply to whoever sent it, and a date for the last day to answer. */
+  async letter({ photo, language, today }) {
+    const within = (ms) => AbortSignal.any([this.#gone.signal, AbortSignal.timeout(ms)]);
+    this.send({ type: 'letter', state: 'reading' });
+    try {
+      const text = await this.sarvam.parse(Buffer.from(photo.split(',')[1], 'base64'), within(PRINT_MS)).catch(() => '');
+      const facts = parseLetter(await this.sarvam.see(letterPrompt({ text: text.slice(0, 12_000), image: photo, language }), within(NAMING_MS)), text);
+      if (this.#gone.signal.aborted) return;
+      if (!facts.from && !facts.wants) throw new Error('nothing was read');
+      const { from, email, about, short, reference, due } = facts;
+      this.#letter = Object.fromEntries(Object.entries({ about, short }).filter(([, value]) => value).map(([name, value]) => [name, this.#numbers.mask(value)]));
+      if (reference) this.#letter.reference = this.#numbers.keep(reference);
+      const isWritten = Object.values(LANGUAGES).includes(facts.language) && facts.language !== 'English';
+      const isAhead = due && due >= today;
+      const changes = [
+        from && { id: 'mail1', blank: 'to', value: from }, email && { id: 'mail1', blank: 'address', value: email },
+        isWritten && { id: 'mail1', blank: 'language', value: facts.language },
+        isAhead && { id: 'event1', blank: 'what', value: `Last day to answer ${from ?? 'the letter'}` }, isAhead && { id: 'event1', blank: 'when', value: due },
+      ].filter(Boolean);
+      this.#base = mark(this.#base, apply(this.#base, changes), true);
+      const shown = mark(this.#shown, apply(this.#shown, changes));
+      for (const { id, blank } of changes) if (shown.papers[id]?.blanks[blank]) shown.papers[id].blanks[blank].stage = 'ink'; // read, not still being said
+      this.#show(shown);
+      this.#firstAt.set('event1', 0); // it came from the letter, so it is no work done while they talk
+      if (!shown.papers.mail1?.blanks.about) this.#firstAt.delete('mail1'); // that starts with their first words
+      this.send({ type: 'letter', state: 'ready', facts });
+      this.#work();
+    } catch {
+      if (!this.#gone.signal.aborted) this.send({ type: 'letter', state: 'failed' });
+    }
   }
 
   // --- the form ---

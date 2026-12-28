@@ -1,17 +1,34 @@
-// Plays the front page's one sentence. Without this script the finished papers are simply shown.
+// Plays the front page's two sentences. Without this script the finished form is simply shown.
 import { APP, wake } from './wake.js';
 
 const $ = (selector) => document.querySelector(selector);
 const WORD_MS = 240; // about how fast people talk
 const PAUSE = 3; // beats after the last word before pencil turns to ink
+const SAID = {
+  form: $('#sentence').textContent,
+  reply: 'Discharge summary kal tak bhej dungi, nahi, parso tak. Cancelled cheque is email ke saath hai.',
+};
 
-const scene = $('#scene');
 const replay = $('#replay');
-const words = $('#sentence').textContent.split(' ').map((word) => Object.assign(document.createElement('span'), { textContent: `${word} ` }));
-$('#sentence').replaceChildren(...words);
-const parts = [...scene.querySelectorAll('[data-at]')];
-const end = Math.max(...parts.map((part) => Number(part.dataset.at)), words.length + PAUSE);
+const choices = [...document.querySelectorAll('[data-scene]')];
+let scene;
+let words;
+let parts;
+let end;
 let timer;
+
+function pick(name) {
+  for (const choice of choices) {
+    const isPicked = choice.dataset.scene === name;
+    choice.ariaPressed = isPicked;
+    $(`#scene-${choice.dataset.scene}`).hidden = !isPicked;
+  }
+  scene = $(`#scene-${name}`);
+  words = SAID[name].split(' ').map((word) => Object.assign(document.createElement('span'), { textContent: `${word} ` }));
+  $('#sentence').replaceChildren(...words);
+  parts = [...scene.querySelectorAll('[data-at]')];
+  end = Math.max(...parts.map((part) => Number(part.dataset.at)), words.length + PAUSE);
+}
 
 function show(beat) {
   words.forEach((word, i) => word.toggleAttribute('data-off', i >= beat));
@@ -31,14 +48,18 @@ function stop() {
 }
 
 function play() {
+  clearInterval(timer);
   let beat = 0;
   show(beat);
   replay.textContent = 'Skip';
   timer = setInterval(() => { if (++beat >= end) stop(); else show(beat); }, WORD_MS);
 }
 
+const isStill = matchMedia('(prefers-reduced-motion: reduce)').matches;
 replay.onclick = () => (timer ? stop() : play());
-if (matchMedia('(prefers-reduced-motion: reduce)').matches) replay.textContent = 'Play';
+for (const choice of choices) choice.onclick = () => { pick(choice.dataset.scene); if (isStill) stop(); else play(); };
+pick('form');
+if (isStill) replay.textContent = 'Play';
 else document.fonts.ready.then(play);
 
 // This page also has an address of its own (scripts/build-front.js), because the app sleeps when nobody is using it.

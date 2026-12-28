@@ -64,6 +64,7 @@ export async function startFake(options = {}) {
     read: simpleReader, // (prompt) to lines
     draft: simpleDraft,
     names: (prompt) => [...prompt.matchAll(/^(\d+): /gm)].map(([, n]) => `${n} | Blank ${n} | text | Latin | no | What goes in blank ${n}?`).join('\n'),
+    letter: () => 'from | Tarang Health Cover\nabout | claim for Meera Sharma\nwants | Discharge summary aur cancelled cheque bhejiye.\nshort | Send the discharge summary and a cancelled cheque.\nreference | THC/26/40817\nemail | claims@taranghealth.example\nwritten | 21 December 2026\ndeadline | Please send them by 8 January 2027.\nlanguage | English',
     noul: () => 0.95,
     text: 'SCHOOL TRIP CONSENT FORM',
     polls: 1, // status checks before a form is ready
@@ -83,7 +84,7 @@ export async function startFake(options = {}) {
     const prompt = JSON.stringify(body.messages ?? '').includes('image_url')
       ? body.messages.flatMap((m) => m.content).map((c) => c.text ?? c).join('\n')
       : body.messages?.at(-1).content ?? ''; // the system part holds a worked example, which is not what was said
-    const kind = req.url === '/v2/chat/completions' ? (body.model === 'gemma4' ? 'names' : prompt.includes('NEW WORDS:') ? 'read' : 'draft')
+    const kind = req.url === '/v2/chat/completions' ? (body.model === 'gemma4' ? (prompt.includes('PRINT ON THE LETTER') ? 'letter' : 'names') : prompt.includes('NEW WORDS:') ? 'read' : 'draft')
       : req.url === '/v2/systemone' ? 'judge' : req.url === '/text-to-speech/stream' ? 'speak'
         : req.url.startsWith('/doc-ai/v1/job/') ? 'parse' : undefined;
     fake.requests.push({ path: req.url, kind, body, prompt, key: req.headers['api-subscription-key'], at: Date.now() });
@@ -103,6 +104,7 @@ export async function startFake(options = {}) {
     if (kind === 'judge') {
       return json(200, { model: 'clef', answers: Object.fromEntries(Object.keys(body.questions).map((id) => [id, { type: 'noul', noul: fake.noul(id) }])) });
     }
+    if (kind === 'letter') return json(200, { choices: [{ message: { role: 'assistant', content: fake.letter(prompt) } }] });
     if (kind === 'names') return json(200, { choices: [{ message: { role: 'assistant', content: fake.names(prompt) } }] });
     if (kind === 'speak') {
       const pcm = Buffer.alloc(2 * Math.round(24000 * 0.02 * body.text.length));

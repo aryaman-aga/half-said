@@ -1,6 +1,6 @@
 # Half-Said
 
-Talk once, and a photographed paper form, the email that carries it and calendar entries write themselves while you are still speaking. Corrections mid-sentence change the work. Nothing leaves without OK. Solo entry for the Sarvam Year-End Hackathon (25 to 30 Dec 2026), track **Stop Procrastinating**.
+Talk once, and a photographed paper form, the email that carries it and calendar entries write themselves while you are still speaking. A letter you received can be answered the same way. Corrections mid-sentence change the work. Nothing leaves without OK. Solo entry for the Sarvam Year-End Hackathon (25 to 30 Dec 2026), track **Stop Procrastinating**.
 
 **Keep this file current.** Update Status, Decisions and Gotchas in the same change that makes them out of date.
 
@@ -13,6 +13,9 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Front page and desk (`public/`) | built, checked in the built-in browser at desktop and phone size with a stand-in microphone |
 | Screen clean-up (25 Dec) | less text, one main button per paper, one type scale. Checked at 1440, 1280, 1024, 768 and 390 px against a stand-in Sarvam |
 | A page each for form, email and date (27 Dec) | built, at `/form`, `/email` and `/date`, in the same tab (the user's choice). Checked in Chrome at 390, 768, 1024 and 1440 px against a stand-in Sarvam, and wrong-page requests on real Sarvam by typing. **Not tried:** Gmail while signed in, a real phone |
+| Answering a letter (28 Dec) | built, at `/reply`, asked for by the user. On real models, in the browser: 4 of 4 invented letters read right (sender, what it asks, last day), one in Hindi, one with a planted instruction, which was ignored. The sample took 3.0 s. **Not tried:** a photo of a real letter, a microphone there |
+| Front page redesigned (28 Dec) | two scenes to watch, the four jobs as four papers, privacy as a filled form. Checked in the built-in browser at 375, 768, 1024, 1200 and 1440 px |
+| Four faults a cold judge found (28 Dec) | all fixed, in the app and with tests. On real models: an allergy lands on the form 10 of 10, typed. The rest of a name correction now reaches the letter 2 of 2, though the letter keeps what it takes back too, see Gotchas |
 | Independent review (24 Dec) | 15 problems found, all fixed. Server fixes have tests, browser fixes were checked by hand or by reading |
 | Tested with a real Sarvam key | **yes, by typing (25 Dec).** In the app: sample form read in 3.2 s, then form, email and calendar filled from one sentence, the email 3.1 s before it ended. `npm run check` passes. 105B readings take 0.1 to 0.2 s. 47 everyday sentences, some tried twice: 62 of 67 tries right. **26 Dec:** single tick sentences 24 of 24, corrections after a pause 10 of 12 (food all right, the misses were gender and bus) |
 | Lists and notes | **hidden (25 Dec)**: they failed 4 runs out of 4 on real 105B. The code and its tests are still there |
@@ -33,7 +36,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 
 | | |
 |---|---|
-| `npm test` | all tests, about 4 s, costs nothing |
+| `npm test` | all tests, about 7 s, costs nothing |
 | `npm run check` | calls each model with the real key, times it, checks the answers |
 | `npm start` | the app on port 3001 |
 | `npm run fake` | stand-in Sarvam on port 9998. Then `SARVAM_API_KEY=fake SARVAM_BASE=http://127.0.0.1:9998 npm start` |
@@ -46,17 +49,19 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | `server/desk.js` | every rule about what speech may change. Pure functions |
 | `server/names.js` | how names sound in Hindi and English letters: wrong names, who is speaking, closings, and the words that only ask for the email. Pure functions |
 | `server/prompts.js` | every prompt, and reading the form names back |
+| `server/letter.js` | what is asked about a photographed letter, and what code checks in the answer. Pure functions |
 | `server/numbers.js` | hides long numbers from language models. Pure functions |
 | `server/sarvam.js` | the Sarvam calls |
 | `server/index.js` | page files, the desk socket, the queue, spending limits |
 | `public/index.html`, `home.css`, `home.js` | the front page |
 | `scripts/build-front.js` | copies the front page to `front/` for its own address, with its buttons opening the waiting page |
 | `public/desk.html`, `style.css`, `app.js` | the desk and the talking strip |
-| `public/which.js` | which of the three pages this is, from its address (`/form`, `/email` or `/date`, all `desk.html`), set before anything is drawn |
-| `public/wake.js`, `waking.html`, `waking.js` | wake the sleeping app, and the page that waits for it, copied to `/form/`, `/email/` and `/date/` on the separate front page |
+| `public/which.js` | which of the four pages this is, from its address (`/form`, `/email`, `/date` or `/reply`, all `desk.html`), set before anything is drawn |
+| `public/wake.js`, `waking.html`, `waking.js` | wake the sleeping app, and the page that waits for it, copied to `/form/`, `/email/`, `/date/` and `/reply/` on the separate front page |
 | `public/base.css` | colours, type and buttons for both pages |
 | `public/desk.js` | what is on the desk now, shared by the screens |
 | `public/cards.js`, `form.js` | emails and dates (and the hidden lists and notes); the paper form |
+| `public/letter.js` | the letter that came: its photo and what it asks. The reply is an ordinary email card |
 | `public/page.js`, `blanks.js`, `ink.js` | straighten a photo, find its blanks, write in them |
 | `public/handover.js` | mail, calendar and WhatsApp links, the PDF |
 | `test/fake-sarvam.js` | stand-in for Sarvam. It matches keywords, it does not understand |
@@ -93,8 +98,13 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **After "Regards, Aryaman" the email is finished** (`#signedOff`). What comes next is shown only once Clef has checked it at the pause, also when 105B took it for the message. The limit is `ASIDE`, as everywhere: at 0.5 it lost "aur haan, meri behen bhi nahi aayegi". "Mummy ko mat batana" is still lost there.
 - **Letters are written with no randomness** (temperature 0). At 0.3 a letter now and then left out a date.
 - **"Isko Priya ko bhej do" sends the form, by code** (`withForm`). An example for it made "jagah ko kar do Rajasthan" fail 5 times in 12.
+- **On `/reply` everything said is the answer,** so 105B is never asked to read it, only to write the letter (28 Dec). The hint keeps its place until the first words, then the email takes it.
+- **The last day to answer comes from the letter's own sentence, by code** (`dueOf`), or not at all. "Within 7 working days" and "of receiving this letter" give the sentence and no date. The number, address and dates Gemma copies are dropped unless Sarvam Vision's print has them too (`parseLetter`), so without the print there is no date card.
+- **A letter's reference is hidden whole** (`Numbers.keep`). `mask` tidied "THC/26/40817" into "THC/2640817".
+- **With a form on the desk, a message nobody asked to send is asked about again with only the form in sight** (`#forForm`, `asksToWrite`). 105B put "dhool se allergy hai" in the email 3 times out of 3 while it could see one. A bare "yes" is replaced by their own words, because it hides what the allergy is.
+- **A new name keeps the rest of the correction** (`besidesTheName`): "Imran ko bhejo, aur projector ki zaroorat nahi hai" used to lose the projector.
 - **The model never gives positions on a form.** Code finds and numbers the boxes, the model only names the numbers.
-- **The front page tells one story:** fill the form, then email it. A date comes after, as an extra. Mentor feedback on 25 Dec: stay niche.
+- **The front page opens on the form,** and a second scene answers a letter. Email and dates come after. Mentor feedback on 25 Dec: stay niche.
 - **One page file, three uses (27 Dec, asked for by the user).** `which.js` puts `data-for` on the page and the styles, words and example follow it. The form page keeps the whole story, with its email and dates. The email and date pages make only their own kind.
 - **What belongs on another page is dropped by code** (`NOT_HERE` in `session.js`), and the person is told at the pause. The prompts do not know about pages, because changing one rule moves others.
 - **"Open in Gmail" is the main button on a computer.** It opens Gmail with the email written, and the person presses Send. Really sending would need a Google sign-in, Google's review of the app, and breaking rule 1. Phones do not get it, because there the link opens the inbox, not the email.
@@ -110,6 +120,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **The form's status and main button stick to the bottom of the form**, because an A4 page is taller than a laptop screen.
 - **"Started 0.5 s before you finished" stays, but quiet.** It shows judges the main idea and helps nobody else.
 - **A second form starts empty.** Only words said while no form was on the desk are read again for a new one.
+- **`public/preview.jpg` is the picture shown when the link is shared.** It is a screenshot of the hero at 1200 by 630. Take it again if the hero changes.
 - **Hosted on Render's free plan in Singapore.** Every push to `main` goes live by itself. Settings live in Render, not in the repo: `SARVAM_API_KEY`, `TRUST_PROXY=1`, `MAX_TALKS_PER_DAY=60`, `MAX_FORMS_PER_DAY=40`.
 - **The front page also has its own free Render static site, https://halfsaid.onrender.com, which never sleeps. That is the link to share.** Build command `node scripts/build-front.js`, publish folder `front`. It wakes the app while people read. A button pressed too soon opens a waiting page, which goes on to the app by itself.
 - **The app does not ping itself to stay awake.** Render's acceptable use policy bans getting around usage limits, and staying awake all month would use 744 of the 750 free hours that all the user's Render apps share.
@@ -136,6 +147,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Changing one prompt rule moves others.** Try everyday sentences on the real model several times each, once is not enough. More than about 55 calls a minute gives errors that look like wrong answers.
 - **"nahi" makes 105B take back its own last answer.** Shown "Non-vegetarian=yes" as YOUR LAST ANSWER, it heard "nahi, non veg" and wrote no. So `withoutTicks` leaves ticks out of it. Test corrections the way the app reads them: said before, a live reading, then the pause. Single readings passed 48 of 48 while the app was wrong.
 - **"Isko Priya ko email kar do" made 105B forget the form** 17 times in 20 (27 Dec), so `withForm` adds it by an exact rule: "isko", "ise", "isse", "yeh" or "this", a person, a sending word, no message after "ki", and nothing else on the desk it could mean. Such a sentence is also read without YOUR LAST ANSWER, because with it the answers just given for the form were lost at the pause. The letter still repeats those answers at times (4 of 10 on 28 Dec).
+- **A thing asked for and then not needed can stay in the letter.** "Projector le aaye", then "projector ki zaroorat nahi hai", gives both sentences. An example letter and two other ways of labelling the correction were tried on 28 Dec: each lost facts in other letters.
 - **Still wrong at times:** "nahi, ladka hai" also ticks an unrelated "Bus needed: No", and "bus chahiye" once ticked No (both marked red). "Email Meena ko bhejna" after a pause makes a second email unless they say "nahi" first. "Bhej do isko Priya ko", with the verb first, still misses the form.
 - **Turning thinking off on `sarvam-105b` is `reasoning_effort: 'none'`,** in lower case. The docs say `None`, which fails. We use `sarvam-105b-conversations`: it did as well and is faster.
 - **The key goes in `.env`, never `.env.example`.** The example file is published.
