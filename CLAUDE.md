@@ -17,14 +17,15 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Tested with a real Sarvam key | **yes, by typing (25 Dec).** In the app: sample form read in 3.2 s, then form, email and calendar filled from one sentence, the email 3.1 s before it ended. `npm run check` passes. 105B readings take 0.1 to 0.2 s. 47 everyday sentences, some tried twice: 62 of 67 tries right. **26 Dec:** single tick sentences 24 of 24, corrections after a pause 10 of 12 (food all right, the misses were gender and bus) |
 | Lists and notes | **hidden (25 Dec)**: they failed 4 runs out of 4 on real 105B. The code and its tests are still there |
 | Nine more languages (28 Dec) | Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu. On real models, spoken by Bulbul: form and email to the right person 7 of 9 (both misses were misheard names), letters 17 of 18. Mid-sentence corrections, typed: 18 of 18. With a second sentence after a pause, typed once each: Tamil right, but "my" became "your" in Telugu and Marathi, and Bengali added a sentence. **No real speaker has tried them**, and calendar dates, ticks and pauses were not tried in them |
-| Real microphone | **three times, by the user.** The second time (28 Dec, screen recording, a 45 s email) gave three emails and lost most of the message. Fixed and replayed with the same words and timing on the real models: one email with everything in it, 3 of 3. The third time (28 Dec, 13:38, iPhone) most words were misheard or were talk in the room, and the first letter came out in Hindi. Fixed and replayed 3 of 3, as far as code can: **nobody knows yet whether the iPhone microphone or the noise was to blame** |
+| Phone screen redesigned (28 Dec) | captions, a language menu at the top, New email. Checked in the built-in browser at 320, 390, 1024 and 1280 px with a stand-in microphone. **Not tried on a real phone** |
+| Real microphone | **four times, by the user.** The second time (28 Dec, screen recording, a 45 s email) gave three emails and lost most of the message. Fixed and replayed with the same words and timing on the real models: one email with everything in it, 3 of 3. The third time (28 Dec, 13:38, iPhone) most words were misheard or were talk in the room, and the first letter came out in Hindi. Fixed and replayed 3 of 3, as far as code can. The fourth time (28 Dec, 14:14, same iPhone) the words were heard well, so noise was the likely cause the third time. The letter said "I want to write an email to Ravi sir that", was not signed, and was hidden by the spoken words. All fixed and replayed |
 | Everyday sentences as the microphone writes them (28 Dec) | 41 of 43 right on real 105B, 19 of 32 before the fixes |
 | Tested with a real form | **no** |
 | Tested on a real phone | once, `/email` on an iPhone (28 Dec), by the user |
 | Git repo | public, [aryaman-aga/half-said](https://github.com/aryaman-aga/half-said), first commit 25 Dec |
 | Deployed | **yes (26 Dec): https://half-said.onrender.com**, on Render. Sample form, a corrected class and an email that switched from Ravi to Priya all worked there, by typing. The front page, **https://halfsaid.onrender.com**, opened the really sleeping app by itself after 14.5 s (tried once) |
 
-**Next:** talk to it on the phone in a quiet room, to tell noise from a microphone fault, then try ten real form photos.
+**Next:** try the new screen on the phone, then ten real form photos.
 
 **Not built:** moving a blank by dragging, a recording to watch while queueing, PDF files as input, printing only the answers.
 
@@ -43,7 +44,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 |---|---|
 | `server/session.js` | one visitor: hears, decides when to read, settles at a pause, drafts, asks. Start here |
 | `server/desk.js` | every rule about what speech may change. Pure functions |
-| `server/names.js` | how names sound in Hindi and English letters: wrong names, who is speaking, closings. Pure functions |
+| `server/names.js` | how names sound in Hindi and English letters: wrong names, who is speaking, closings, and the words that only ask for the email. Pure functions |
 | `server/prompts.js` | every prompt, and reading the form names back |
 | `server/numbers.js` | hides long numbers from language models. Pure functions |
 | `server/sarvam.js` | the Sarvam calls |
@@ -76,7 +77,10 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **One engine for everything:** a form box, an email's "To" line and a line on a list are all blanks that speech fills.
 - **Each reading covers the words since the last pause and returns only changes.** Plain code reapplies them to the desk as it stood at that pause. A full list every time was dropped: it gets slower as the form grows, and one missed line would delete a paper.
 - **Spoken words settle after 1.7 s of quiet** (`TIMES.settle`), not at each finished piece from Saaras, which ends one at every breath. Enter still settles at once.
-- **Everything spoken stays on screen (28 Dec, asked for by the user),** over pauses, Stop and Start, until the page is reloaded. It is at the side from 1200 px wide, and above the buttons below that. It takes its place when talking starts, so no paper moves later. The engine sends each finished sentence once, as `said`. Typed words are not repeated there.
+- **Everything spoken stays, as captions (28 Dec, asked for by the user).** Below 1200 px the last two lines show and "Show all" opens the rest, because all of it hid the letter on a phone. From 1200 px it has the side to itself. The box has a fixed height, so no paper moves. It is kept until "New email" or a reload. The engine sends each finished sentence once, as `said`. Typed words are not repeated there.
+- **"New email" (and "New date") gives the visitor a new `Session` (28 Dec, asked for by the user),** so nothing late from the old one can arrive. The name and addresses stay. It asks "Clear this?" once if the email was never opened, because there is no way back. The form page has "Use another form" instead.
+- **A letter starts in the middle of a sentence** (`#maySketch`): from 7 words of message, then every 5 s, for someone who never pauses. It used to wait for a pause, 27.8 s in one replay, now 11.6 s. `SPARE` keeps 4 drafts a minute for the letters at a pause.
+- **"I want to write an email to Ravi sir that" is cut by code** (`withoutAsking`) when the letter is written, also in the Hindi letters English first arrives in. An email to someone else stays, as in "send an email to the client".
 - **Nothing on screen may come and go.** A further card needs two readings that agree (`steady`), details the model leaves out are kept (`leftOut`), and an old letter stays until the new one is finished (`takeDraft`).
 - **Your name and an email address can be said.** A heard address must appear whole in the words (`wasSaid`), and its card says "Check the address".
 - **Code keeps the message, not the model (28 Dec).** After a pause, `goOn` adds the person's own words to what the email already says. The model used to write the whole message out again each time, and whatever it left out was lost. The letter prompt sorts out corrections, so nothing is ever taken out of the message.
@@ -93,7 +97,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **What belongs on another page is dropped by code** (`NOT_HERE` in `session.js`), and the person is told at the pause. The prompts do not know about pages, because changing one rule moves others.
 - **"Open in Gmail" is the main button on a computer.** It opens Gmail with the email written, and the person presses Send. Really sending would need a Google sign-in, Google's review of the app, and breaking rule 1. Phones do not get it, because there the link opens the inbox, not the email.
 - **Starting in one tab stops the person's other tab** (`otherTabs` in `app.js`), and leaving a page gives the turn back. Without both, someone who wrote an email and then opened the form page, in this tab or another, was told "Someone else is talking".
-- **Language is a two-way switch** (the user's choice): both answers show, and it takes one tap. The other nine are in a small "More" menu beside it, because eleven do not fit. Picking in one clears the other, so `#language :checked` is always the choice.
+- **Language is one small menu at the top** (28 Dec, the user's choice, in place of a switch beside the microphone). It is set once, and the room by the microphone is for the letter.
 - **Lists and notes are hidden in three places:** `HIDDEN` in `session.js` drops them, rule 12 in `prompts.js` skips them, and the pages no longer offer them. Saved ones still show in the browser that saved them, from `localStorage`.
 - **A tick that was heard must be confirmed, like a name.** It is marked red and holds back the PDF. A wrong food or allergy tick is easy to miss.
 - **Code keeps one of two opposite squares ticked** (`settleOpposites`): veg and non-veg, yes and no, male and female, boy and girl. Asking the model to do it, by rule or by example, made other ticks worse. Other choices, such as blood groups, can still end up with two ticks, both marked red.

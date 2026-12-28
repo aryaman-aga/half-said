@@ -1,5 +1,6 @@
 // Every word sent to a language model. Pure functions, no network.
 import { describe, parseLine } from './desk.js';
+import { closing, withoutAsking } from './names.js';
 
 const FORM_WORD = /\bforms?\b|फ\u093C?[ॉाो]र्म/iu;
 /** An email can take the form along only if there is one, or they spoke of one. The real model adds it to plain emails too. */
@@ -167,7 +168,9 @@ const LETTERS = [ // without these the real model runs the letter into one line.
   ['English', 'the society meeting', 'Subject: Society meeting\n\nHello {name},\n\nI am writing about the society meeting.\n\nRegards,\n{me}'],
 ].flatMap(([language, facts, letter]) => [toWrite(language, facts), { role: 'assistant', content: letter }]);
 
-export function draftPrompt({ about, attach, language }) {
+export function draftPrompt({ about, to, attach, language }) {
+  if (about) about = closing(about).said || about;
+  if (about) about = withoutAsking(about, to) || about;
   const isJustForm = attach && isForm(about ?? '');
   const facts = [!isJustForm && about, attach && 'The form is attached to this email.'].filter(Boolean).join('. ');
   return [{ role: 'system', content: DRAFT }, ...LETTERS, toWrite(language || 'English', facts)];

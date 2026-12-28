@@ -24,10 +24,17 @@ test('the person speaking is not the person written to', () => {
   for (const words of ['मैं राहुल को email', 'मैं राहुल सर को email', 'राहुल को']) assert.equal(heard('Rahul', words), 'to=Rahul', words);
 });
 
+test('a name in the closing is never who the email is for', () => {
+  assert.equal(heard('Aryaman', 'Thank you. Lovingly regards, Aryaman.'), 'me=Aryaman');
+});
+
 test('a closing names the writer, and an ordinary sentence is not one', () => {
   assert.deepEqual(closing('Your Jaju Aryan.'), { said: '', me: 'Jaju Aryan' });
   assert.deepEqual(closing('Happy Birthday बेटा। Yours sincerely, Rahul'), { said: 'Happy Birthday बेटा।', me: 'Rahul' });
-  for (const words of ['Your form is ready.', 'आपका form मिल गया', 'Send it from Monday', 'I have your Aadhaar']) assert.deepEqual(closing(words), { said: words, me: undefined });
+  assert.deepEqual(closing('Thank you. Lovingly regards, Aryaman.'), { said: 'Thank you.', me: 'Aryaman' });
+  for (const words of ['Best regards, Aryaman', 'With warm regards Aryaman.', 'Thanks and regards, Aryaman', 'Yours lovingly, Aryaman', 'Sincerely, Aryaman']) assert.deepEqual(closing(words), { said: '', me: 'Aryaman' }, words);
+  assert.deepEqual(closing('Thank you. Regards, Aryaman. No wait, on the 11th.'), { said: 'Thank you. No wait, on the 11th.', me: 'Aryaman' });
+  for (const words of ['Give my regards to Priya', 'Thank you, Ravi sir.', 'Your form is ready.', 'आपका form मिल गया', 'Send it from Monday', 'I have your Aadhaar']) assert.deepEqual(closing(words), { said: words, me: undefined });
 });
 
 test('who is speaking is heard in the same breath as the email', () => {

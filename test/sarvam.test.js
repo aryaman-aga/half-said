@@ -107,6 +107,15 @@ test('the draft prompt leaves both names as gaps for the browser to fill', () =>
   assert.doesNotMatch(draftPrompt({ about: 'Yeh form', attach: true }).at(-1).content, /yeh/i);
 });
 
+test('asking for the email is no part of the email', () => {
+  const told = (about, to = 'Ravi sir') => draftPrompt({ about, to }).at(-1).content.split('WHAT TO SAY:\n')[1];
+  const leave = 'I won\'t be able to present tomorrow.';
+  for (const ask of ['Hello, ये मुझे email लिखनी है। I want to write a email to Ravi sir that', 'I want to write an email to Ravi sir.', 'Please write an email to Ravi sir saying that', 'Can you send a mail to Priya ma\'am and say', 'I want to write an email to Amit sir that',
+    'हेलो ये मुझे ईमेल लिखनी है आई वॉन्ट टू राइट अ ईमेल टू रवि सर दैट', 'mujhe Ravi sir ko email likhni hai ki', 'रवि सर को email कर दो कि', 'Ravi sir ko ek mail bhej do ki']) assert.equal(told(`${ask} ${leave}`, /Priya/.test(ask) ? "Priya ma'am" : undefined), leave, ask);
+  for (const about of ['I want to write an email', 'the school fees', 'मुझे email भेजना है client को कल तक', 'I sent an email to Ravi sir that nobody read', 'Please send the email to the client by Monday', 'Send an email to the client. Then finish the report.', 'I want to write an email to the client. Please send me the address.', 'Amit sir ko email kar do ki meeting is at 5']) assert.equal(told(about), about);
+  assert.equal(told(`${leave} Thank you. Lovingly regards, Aryaman.`), `${leave} Thank you.`);
+});
+
 test('"isko Priya ko email kar do" sends the form, and "Priya ko email karo ki isko..." does not', () => {
   const form = setForm(emptyDesk(), [{ n: 1, label: 'Class', kind: 'text' }]);
   const sends = (words, to = "Priya ma'am", desk = form) => withForm([{ id: 'mail2', blank: 'to', value: to }], { desk, words }).some((c) => c.blank === 'attach');

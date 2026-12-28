@@ -73,15 +73,17 @@ test('a page is for what its address says, and for the form when that says nothi
 /** Runs the real talking strip on a stand-in page, so a test can type, press Enter and answer as the server. */
 function openStrip(page = 'form', openSound = () => {}) {
   const parts = {};
-  const find = (name) => (parts[name] ??= { value: '', dataset: {} });
+  const real = readFileSync('public/desk.html', 'utf8');
+  const find = (name) => (parts[name] ??= real.includes(`id="${name.slice(1)}"`) ? { value: '', dataset: {}, focus() {} } : null);
   const nothing = () => {};
   const sent = [];
   const told = [];
   const on = {};
+  const desk = { papers: {}, stamped: {} };
   let otherTabs;
   let answer;
   const around = {
-    openSound, paint: nothing, showKept: nothing, desk: { papers: {}, stamped: {} }, localDay: nothing, onChange: nothing, refresh: nothing, sendSound: nothing,
+    openSound, paint: nothing, showKept: nothing, desk, localDay: nothing, onChange: nothing, refresh: nothing, sendSound: nothing,
     formNews: nothing, hasForm: nothing, isFormReady: nothing, paintForm: nothing, startForm: nothing,
     connect: ({ onMessage }) => { answer = onMessage; },
     tell: (m) => { sent.push(m.text ? `${m.type}: ${m.text}` : m.type); told.push(m); },
@@ -92,7 +94,7 @@ function openStrip(page = 'form', openSound = () => {}) {
   const code = readFileSync('public/app.js', 'utf8').replace(/^import .*$/gm, '');
   new Function(...Object.keys(around), code)(...Object.values(around));
   const box = find('#typed');
-  return { box, sent, told, on, says: find('#says'), words: find('#words'), mic: find('#mic'), startElsewhere: () => otherTabs.onmessage(), answer, type: (text) => { box.value = text; box.oninput(); }, enter: () => box.onkeydown({ key: 'Enter' }) };
+  return { box, sent, told, on, desk, find, says: find('#says'), words: find('#words'), mic: find('#mic'), startElsewhere: () => otherTabs.onmessage(), answer, type: (text) => { box.value = text; box.oninput(); }, enter: () => box.onkeydown({ key: 'Enter' }) };
 }
 
 test('Enter pressed before the turn starts counts once it does', (t) => {
@@ -140,6 +142,37 @@ test('everything said stays on screen, over pauses, a stop and a new start', asy
   await mic.onclick();
   answer({ type: 'words', text: 'nahi' });
   assert.equal(words.textContent, 'Ravi ko email karo ki main kal nahi aaunga\nnahi');
+});
+
+test('"New email" asks once before it clears an email nobody has opened, then starts empty', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { words, mic, answer, desk, find, sent } = openStrip('email', async () => ({ openMic: async () => () => {}, stop() {} }));
+  const fresh = find('#fresh');
+  await mic.onclick();
+  assert.equal(fresh.hidden, true, 'nothing to clear yet');
+  answer({ type: 'talking' });
+  answer({ type: 'words', said: 'Ravi ko email karo', text: '' });
+  desk.papers.mail1 = {};
+  assert.equal(fresh.hidden, true, 'not while they talk');
+  await mic.onclick();
+  assert.equal(fresh.hidden, false);
+  assert.equal(fresh.textContent, 'New email');
+  fresh.onclick();
+  assert.ok(!sent.includes('fresh'));
+  t.mock.timers.tick(4000);
+  assert.equal(fresh.textContent, 'New email', 'the question goes away by itself');
+  fresh.onclick();
+  fresh.onclick();
+  assert.equal(sent.at(-1), 'fresh');
+  delete desk.papers.mail1; // desk.js does this
+  answer({ type: 'fresh' });
+  assert.equal(words.textContent, '');
+  assert.equal(words.hidden, true);
+  assert.equal(fresh.hidden, true);
+  desk.papers.mail1 = {};
+  desk.stamped.mail1 = 'Opened in Gmail.';
+  fresh.onclick();
+  assert.equal(sent.filter((what) => what === 'fresh').length, 2, 'an email that was opened is cleared at once');
 });
 
 test('typed words are not repeated beside the box', (t) => {

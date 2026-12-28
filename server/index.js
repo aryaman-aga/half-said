@@ -93,7 +93,8 @@ export function createApp({ sarvam, limits: given = {} }) {
     // shortcut: a visitor can fake this header. The daily limit still caps the spend.
     const visitor = (limits.trustProxy && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
     const send = (message) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
-    const session = new Session({ sarvam, send, budget, sendAudio: (pcm) => ws.send(pcm), onStop: () => { leave(me); if (isBack) queueUp(); } });
+    const start = () => new Session({ sarvam, send, budget, sendAudio: (pcm) => ws.send(pcm), onStop: () => { leave(me); if (isBack) queueUp(); } });
+    let session = start();
     const most = AUDIO_HEAD_START_MS * AUDIO_BYTES_PER_MS;
     let allowance = most;
     let last = Date.now();
@@ -149,6 +150,13 @@ export function createApp({ sarvam, limits: given = {} }) {
           return void session.form({ language: isLanguage(m.language) ? m.language : undefined, plain: m.plain, marked: m.marked, blanks: m.blanks.map(({ n, type, cells }) => ({ n, type, cells: isNumber(cells) ? cells : 0 })) });
         }
         case 'clear': return session.clearForm();
+        case 'fresh': { // "New email". A new session, so nothing late from the old one can reach the new page
+          session.close();
+          isBack = false;
+          leave(me);
+          session = start();
+          return send({ type: 'fresh' });
+        }
         case 'hand': return isPaper && typeof m.blank === 'string' && BLANK.test(m.blank) ? session.hand(m.id, m.blank) : undefined;
         case 'lock': return isPaper ? session.lock(m.id, m.on === true) : undefined;
         case 'aside': return isPaper ? session.setAside(m.id, m.on === true) : undefined;

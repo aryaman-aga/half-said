@@ -4,7 +4,13 @@
 html { scroll-padding-bottom: calc(var(--talk) + 6rem); } /* clear of the strip and the form's own bar */
 body { min-height: 100dvh; display: flex; flex-direction: column; }
 
-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; padding: 1rem var(--side) 0; color: var(--on-mat); }
+header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 1.25rem; padding: .75rem var(--side) 0; color: var(--on-mat); }
+.language { display: flex; align-items: center; gap: .6rem; }
+.language span { padding-top: .15rem; }
+#language { appearance: none; min-height: 2.75rem; padding: .2rem 2.1rem 0 .85rem; border: 1.5px solid #9fc0b1; border-radius: 4px; background: url("chevron.svg") no-repeat right .8rem center / .75rem; color: inherit; font-weight: 600; cursor: pointer; }
+#language:hover:enabled { background-color: #ffffff1f; }
+#language:disabled { opacity: .7; cursor: default; }
+#language option { background: #fff; color: #111; }
 h1 { font-size: inherit; }
 
 /* One paper in the middle: an email, a date, or a form still being chosen. Once a form is on the desk, its email and dates go beside it. */
@@ -143,31 +149,25 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
 .dot { margin-top: -.2rem; width: .85rem; height: .85rem; border-radius: 50%; background: var(--red); }
 #mic[data-mode=talking] .dot { border-radius: 2px; }
 #typed { flex: 1; min-width: 0; font-size: var(--large); line-height: 1.35; }
-/* Everything said. It sits above the buttons, and at the side of a wide screen, from the start, so nothing moves while they talk. */
-#words { max-height: 30dvh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #9fc0b1 #0000; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+/* What was said: two lines like captions, so the paper keeps the screen, and all of it on request. On a wide screen it has the side to itself.
+   The box is there from the start and never grows by itself, so nothing moves while they talk. */
+#talk:has(#words:not([hidden])) { grid-template-columns: 1fr auto; }
+#says { grid-column: 1; align-self: center; }
+#all { grid-column: 2; grid-row: 1; min-height: 1.75rem; margin: -.15rem 0; padding: .2rem 0 0 1rem; background: none; color: inherit; text-decoration: underline; text-underline-offset: .2em; position: relative; }
+#all::after { content: ""; position: absolute; inset: -.5rem -.5rem -.5rem 0; } /* room for a thumb */
+#words, .line { grid-column: 1 / -1; }
+#words { height: 3em; overflow: hidden; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+#words[data-open] { height: auto; min-height: 3em; max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #9fc0b1 #0000; }
 #words:empty::before { content: "What you say stays here."; color: #c3d8cc; }
 @media (min-width: 1200px) {
-  #words { position: fixed; top: 4.4rem; right: var(--side); bottom: calc(var(--talk) + 1rem); width: 17rem; max-height: none; }
+  #words { position: fixed; top: 4.4rem; right: var(--side); bottom: calc(var(--talk) + 1rem); width: 17rem; height: auto; max-height: none; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #9fc0b1 #0000; }
+  #all { display: none; }
   body:has(#words:not([hidden])) main { padding-right: calc(var(--side) + 17rem + var(--gap)); }
 }
 #typed { min-height: 3.25rem; border: 0; border-bottom: 2px solid #9fc0b1; background: none; padding: 0 .3rem; color: #fff; }
 #typed::placeholder { color: #c3d8cc; }
 #typed:disabled { opacity: .6; }
-.language { flex: none; margin-left: auto; display: flex; align-items: center; gap: .5rem; }
-#i-speak { padding-top: .2rem; }
-#language { display: flex; min-width: 0; margin: 0; padding: .25rem; border: 1.5px solid #9fc0b1; border-radius: 4px; }
-#language label { position: relative; display: flex; align-items: center; min-height: 2.65rem; padding: .2rem .8rem 0; border-radius: 2px; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
-#language label:hover { background: #ffffff1f; }
-#language label:has(:checked) { background: var(--on-mat); color: var(--mat-deep); font-weight: 600; }
-#language label:has(:focus-visible) { outline: 3px solid #ffb300; outline-offset: 2px; }
-#language input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
-#more { width: 6.2rem; min-height: 2.65rem; padding: .2rem .3rem 0 .7rem; border: 0; border-radius: 2px; background: none; color: inherit; font: inherit; cursor: pointer; }
-#more:hover { background: #ffffff1f; }
-#more:has(option:not([value=""]):checked) { background: var(--on-mat); color: var(--mat-deep); font-weight: 600; }
-#more:focus-visible { outline: 3px solid #ffb300; outline-offset: 2px; }
-#more option { background: #fff; color: #111; }
-#language:disabled { opacity: .55; }
-#language:disabled label { cursor: default; }
+#fresh { flex: none; min-width: 7.6rem; min-height: 3.25rem; padding-inline: .5rem; } /* as wide when it asks, so nothing moves under a finger */
 
 /* On a laptop each side scrolls by itself, so a new paper on one never moves the other. */
 @media (min-width: 821px) {
@@ -190,9 +190,9 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
   #typed { min-height: 2.75rem; }
   #mic { flex: 1; }
   #mic { min-height: 3.25rem; padding-inline: .5rem; white-space: nowrap; }
-  #i-speak { display: none; }
-  #language label { padding-inline: .6rem; }
-  .language, #language, #language label, #more { flex: 1; }
-  #language label { justify-content: center; }
+  header { grid-template-columns: 1fr auto; }
+  header h1 { white-space: nowrap; }
+  header p { grid-area: 2 / 1 / auto / -1; }
   .sheet[data-step=corners] h2 { order: -1; }
 }
+@media (max-width: 21.5rem) { .language span { display: none; } }

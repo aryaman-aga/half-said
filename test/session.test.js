@@ -409,6 +409,22 @@ test('safety kinds do not depend on the model noticing them', async (t) => {
   assert.deepEqual(papers().form.fields.map((f) => f.kind), ['name', 'id', 'sign']);
 });
 
+test('a letter starts while they are still talking, and leaves requests for the one at the pause', async (t) => {
+  const budget = new Budget({ read: 500, draft: 5 });
+  const { fake, session, until } = await setup(t, {}, { budget, times: { ...TIMES, sketch: 30 } });
+  const drafts = () => fake.requests.filter((r) => r.kind === 'draft');
+  session.typing('email Ravi about I want to write a');
+  await wait(60);
+  assert.equal(drafts().length, 0, 'nothing to write yet');
+  let words = 'email Ravi about the school fees will come late this month';
+  session.typing(words);
+  await until(() => drafts().length === 1, 'a letter');
+  for (let i = 0; i < 12; i++) { session.typing(words += ` thing${'abcdefghijkl'[i]}`); await wait(40); }
+  assert.ok(drafts().length <= 2, `${drafts().length} letters while talking`);
+  session.say(`${words}.`);
+  await until(() => drafts().at(-1).prompt.includes('thingl'), 'the whole letter');
+});
+
 test('while a letter is being written again, the old text is not offered as finished', async (t) => {
   const { fake, session, sent, papers, until } = await setup(t);
   session.say('email Ravi about fees.');

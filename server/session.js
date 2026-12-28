@@ -1,6 +1,6 @@
 // One visitor: hears words, decides when to read them, and keeps the desk. Start here.
 import { apply, dayOf, emptyDesk, goOn, isStillSaid, leftOut, mark, openLetter, skipped, parseLine, setForm, steady } from './desk.js';
-import { asHeard, closing, latin, speaking } from './names.js';
+import { asHeard, closing, latin, speaking, withoutAsking } from './names.js';
 import { digitsIn, lastRun, Numbers, startsWithDigit } from './numbers.js';
 import { doubts, draftPrompt, isBorrowed, isForm, mayAttach, maySign, namesLanguage, namingPrompt, parseNames, readingPrompt, roomTalk, wasSaid, withForm } from './prompts.js';
 
@@ -12,10 +12,13 @@ const TIMES = {
   ask: 2500, // quiet before a missing answer is asked for
   read: 6000, // Sarvam must answer a reading within this
   retry: 1000, // when the budget is used up
+  sketch: 5000, // a letter is written again this often for someone who never pauses
   carry: 5000, // words within this may go on with a number the last sentence ended in
   vad: 500, // silence Saaras waits for before it calls a pause
 };
 const NEW_WORDS = 3;
+const SKETCH_WORDS = 7; // enough of a message to start a letter in the middle of a sentence
+const SPARE = 4; // drafts a minute kept for the letters at a pause, which matter more
 const TALK_MS = 180_000;
 const DRAFT_MS = 20_000;
 const PRINT_MS = 15_000;
@@ -49,11 +52,13 @@ const withRules = (field) => (['text', 'number'].includes(field.kind) && kindOf(
 export class Budget {
   #used = {};
   constructor(limits, now = Date.now) { this.limits = limits; this.now = now; }
+  left(kind) {
+    this.#used[kind] = (this.#used[kind] ?? []).filter((at) => at > this.now() - 60_000);
+    return this.limits[kind] - this.#used[kind].length;
+  }
   take(kind) {
-    const recent = (this.#used[kind] ?? []).filter((at) => at > this.now() - 60_000);
-    const ok = recent.length < this.limits[kind];
-    if (ok) recent.push(this.now());
-    this.#used[kind] = recent;
+    const ok = this.left(kind) > 0;
+    if (ok) this.#used[kind].push(this.now());
     return ok;
   }
 }
@@ -382,15 +387,22 @@ export class Session {
       if (paper.kind !== 'mail' || paper.dropped || paper.locked || paper.hand.includes('body')) continue;
       const { about, attach, language } = paper.blanks;
       const used = [about, attach, language].filter(Boolean);
-      if (!(about || attach) || used.some((b) => b.stage === 'pencil')) continue;
+      if (!(about || attach) || (used.some((b) => b.stage === 'pencil') && !this.#maySketch(id, paper.blanks))) continue;
       const key = JSON.stringify(used.map((b) => b.value.replace(/[\s.,।]+/g, ' ').trim())); // a full stop is no reason to write it again
-      if (this.#drafts.get(id)?.key !== key) this.#draft(id, key, { about: about?.value, attach: Boolean(attach), language: language?.value });
+      if (this.#drafts.get(id)?.key !== key) this.#draft(id, key, { about: about?.value, to: paper.blanks.to?.value, attach: Boolean(attach), language: language?.value });
     }
+  }
+
+  /** Whether a message still being said is worth writing out now, so that someone who never pauses sees the letter grow. */
+  #maySketch(id, { about, to }) {
+    const old = this.#drafts.get(id);
+    return about && (withoutAsking(about.value, to?.value).match(WORDS)?.length ?? 0) >= SKETCH_WORDS
+      && (!old || (old.done && Date.now() - old.at > this.times.sketch)) && this.budget.left('draft') > SPARE;
   }
 
   async #draft(id, key, facts) {
     this.#drafts.get(id)?.abort.abort();
-    const draft = { key, abort: new AbortController() };
+    const draft = { key, at: Date.now(), abort: new AbortController() };
     this.#drafts.set(id, draft);
     this.send({ type: 'draft', id, again: true }); // what is on the card is out of date from now on
     for (let tries = 0, most = 2; tries < most; tries++) {

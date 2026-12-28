@@ -13,11 +13,13 @@ const PAGES = {
   },
   email: {
     title: 'Write an email',
+    fresh: 'New email',
     help: 'Say who it is for and what it should say. For example:',
     example: "Ravi sir ko email kar do ki main kal nahi aa paungi, no wait, Priya ma'am ko.",
   },
   date: {
     title: 'Add a date',
+    fresh: 'New date',
     help: 'Say what it is and which day. For example:',
     example: 'Friday ko picnic calendar mein daal do.',
   },
@@ -47,6 +49,7 @@ function show() {
   $('#words').hidden = !isMic && !$('#words').textContent; // it stays after Stop
   $('#typed').hidden = isMic;
   $('#language').disabled = mode !== 'idle';
+  $('#fresh').hidden = isMic || !PAGES[page].fresh || !(spoken || Object.keys(desk.papers).length);
   $('#demo').disabled = mode !== 'idle' || (hasForm() && !isFormReady());
 }
 
@@ -57,7 +60,7 @@ function join(typed) {
   isEntered = false;
   say('');
   otherTabs.postMessage('stop'); // or this tab would wait behind the person's own email tab
-  tell({ type: 'talk', today: localDay(), language: $('#language :checked').value, typed, page });
+  tell({ type: 'talk', today: localDay(), language: $('#language').value, typed, page });
   show();
 }
 
@@ -78,6 +81,26 @@ function showWords(now) {
   const isFurtherUp = box.scrollHeight - box.scrollTop - box.clientHeight > 40; // they are reading back
   box.textContent = spoken + now;
   if (!isFurtherUp) box.scrollTop = box.scrollHeight;
+  fitWords();
+}
+
+/** The last two lines show, like captions, so the letter keeps the screen. The button opens the rest. */
+function fitWords() {
+  const [box, all] = [$('#words'), $('#all')];
+  const isOpen = box.dataset.open === '';
+  all.hidden = box.hidden || (!isOpen && box.scrollHeight <= box.clientHeight + 4);
+  all.ariaExpanded = isOpen;
+  all.textContent = isOpen ? 'Show less' : 'Show all';
+}
+
+/** "New email" clears this one. It asks once if the email has not been opened yet, because there is no way back. */
+function startAgain() {
+  const button = $('#fresh');
+  const isUnused = Object.entries(desk.papers).some(([id, { dropped }]) => !dropped && !desk.stamped[id]);
+  const wasAsked = button.textContent !== PAGES[page].fresh;
+  if (!isUnused || wasAsked) return tell({ type: 'fresh' });
+  button.textContent = 'Clear this?';
+  setTimeout(() => { button.textContent = PAGES[page].fresh; }, 4000);
 }
 
 function leave() { tell({ type: 'stop' }); rested(); }
@@ -141,6 +164,15 @@ const WHY = {
 function onMessage(m) {
   formNews(m);
   switch (m.type) {
+    case 'fresh':
+      spoken = '';
+      $('#typed').value = '';
+      $('#fresh').textContent = PAGES[page].fresh;
+      delete $('#words').dataset.open;
+      showWords('');
+      rested();
+      say('');
+      return $('#mic').focus(); // the button that was pressed is gone
     case 'talking':
       mode = 'talking';
       say(isTyping ? '' : 'Listening.');
@@ -163,16 +195,19 @@ function onMessage(m) {
 
 function onLost() {
   rested();
-  for (const id of ['#mic', '#typed', '#demo', '#language']) $(id).disabled = true;
+  for (const id of ['#mic', '#typed', '#demo', '#language', '#fresh']) $(id).disabled = true;
   say('The connection dropped. Finish what is here first, because reloading to talk again clears it.');
 }
 
 otherTabs.onmessage = () => { if (mode !== 'idle') { leave(); say('Stopped here, because you started in another tab.'); } };
 addEventListener('pagehide', () => { if (mode !== 'idle') leave(); }); // the browser may keep a page it has left, frozen and still holding the turn
-$('#language').onchange = ({ target }) => { // one choice at a time, so `#language :checked` is always it
-  if (target.id !== 'more') return void ($('#more').value = '');
-  for (const radio of document.querySelectorAll('#language input')) radio.checked = !target.value && radio.value === 'hi-IN';
+$('#fresh').textContent = PAGES[page].fresh ?? '';
+$('#fresh').onclick = startAgain;
+$('#all').onclick = () => {
+  const { dataset } = $('#words');
+  if (dataset.open === '') delete dataset.open; else dataset.open = '';
 };
+new ResizeObserver(([{ target }]) => { fitWords(); target.scrollTop = target.scrollHeight; }).observe($('#words')); // opened, closed, hidden, or the phone was turned
 $('#mic').onclick = talk;
 $('#typed').oninput = () => { isEntered = false; typed(); };
 $('#typed').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) finishTyping(); };
@@ -181,7 +216,7 @@ new ResizeObserver(([{ target }]) => document.documentElement.style.setProperty(
 onChange(paint);
 onChange(paintForm);
 onChange(show);
-for (const [part, text] of Object.entries(PAGES[page])) $(`#hint-${part}`).textContent = text;
+for (const part of ['title', 'help', 'example']) $(`#hint-${part}`).textContent = PAGES[page][part];
 startForm();
 showKept();
 connect({ onMessage, onLost, onSound: (samples) => { if (sound && mode === 'talking') sound.play('question', samples); } });

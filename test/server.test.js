@@ -179,3 +179,24 @@ test('starting again straight after stopping works, even while the last words ar
   for (let i = 0; i < 60 && got.filter((m) => m.type === 'talking').length < 2; i++) await wait(5);
   assert.equal(got.filter((m) => m.type === 'talking').length, 2);
 });
+
+test('"New email" starts again with nothing left over, and the turn is not lost', async (t) => {
+  const { join } = await setup(t);
+  const { tell, until, got } = await join();
+  const papersNow = () => Object.values(got.findLast((m) => m.type === 'desk')?.papers ?? {});
+  tell({ ...TALK, typed: true });
+  await until('talking');
+  tell({ type: 'say', text: 'Ravi sir ko email kar do ki fees kal bharunga' });
+  await until('desk', (m) => Object.values(m.papers)[0]?.blanks.to?.value === 'Ravi sir');
+  tell({ type: 'stop' });
+  tell({ type: 'fresh' }); // before the last words have been read
+  await until('fresh');
+  const from = got.length;
+  await wait(60);
+  assert.deepEqual(got.slice(from), []); // nothing late from the old email
+  tell({ ...TALK, typed: true });
+  await until('talking', (m) => got.indexOf(m) >= from);
+  tell({ type: 'say', text: 'Priya ko email kar do ki form bhejna hai' });
+  await until('desk', (m) => got.indexOf(m) >= from && Object.values(m.papers)[0]?.blanks.to?.value === 'Priya');
+  assert.equal(papersNow().length, 1);
+});

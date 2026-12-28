@@ -39,6 +39,7 @@ export function connect({ onMessage, onSound, onLost }) {
     const m = JSON.parse(data);
     if (m.type === 'desk') { desk.papers = m.papers; desk.early = m.early; takeHeard(); }
     if (m.type === 'draft') takeDraft(m);
+    if (m.type === 'fresh') clear();
     onMessage(m);
     refresh();
   };
@@ -51,6 +52,13 @@ function takeDraft({ id, again, failed, text, done }) {
   if (again) desk.drafts[id] = { ...old, done: false, failed: false, isOld: Boolean(old?.text) };
   else if (failed) desk.drafts[id] = { text: '', failed };
   else if (done || !old?.isOld) desk.drafts[id] = { text, done };
+}
+
+/** Everything but the person's own name and the addresses they typed. */
+function clear() {
+  for (const part of [desk.papers, desk.early, desk.drafts, desk.typed, desk.stamped, desk.ticked, taken]) {
+    for (const id of Object.keys(part)) delete part[id];
+  }
 }
 
 const taken = {}; // what was put in from speech, so that typing over it still wins

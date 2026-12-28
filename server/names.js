@@ -38,17 +38,42 @@ function isOtherName(written, heard) {
 
 const TITLE = /^(?:mr|mrs|ms|miss|dr|doctor|prof|professor|shri|smt|sir|madam|डॉक्टर|डॉ|मिस्टर|मिसेज|मिस|प्रोफेसर|श्री|श्रीमती)\.?$/i;
 const RESPECT = '(?:sir|madam|ma\'?am|sahab|saab|ji|bhai|didi|uncle|aunty|सर|साहब|साब|मैम|मैडम|जी|भाई|दीदी|अंकल|आंटी)';
+const RESPECTFUL = new RegExp(`^${RESPECT}$`, 'i');
 const TO_SOMEONE = new RegExp(`([\\u0900-\\u0963]+)(?:\\s+${RESPECT})?\\s+(?:को|ko)(?=[\\s.,।]|$)`, 'giu');
 const I_AM = /^(?:मैं|मै|main|mai|mein|i'?m|am|is)$/i; // "is" as in "this is"
 const AFTER_OTHERS = /^(?:को|से|का|की|के|ने|ko|se|ka|ki|ke|ne)$/i;
-const SIGN_OFF = /(?:^|[.!?।]\s*)(?:yours?|योर|from|regards|with love|love|aapk[aei]|tumhar[aei]|आपक[ाीे]|तुम्हार[ाीे])[\s,]+(?:[^\s.!?।]+\s*){1,4}[.!।]?$/iu;
+const SIGN_OFF = /(?:^|[.!?।]\s*)(?:yours?|योर|from|(?:(?:with|warm|best|kind|lovingly|thanks and) )*regards|sincerely|with love|love|aapk[aei]|tumhar[aei]|आपक[ाीे]|तुम्हार[ाीे])[\s,]+(?:[^\s.!?।]+\s*){1,4}[.!।]?$/iu;
 
-const SIGNED = /(?:^|(?<=[.!?।])\s*)(?:[Yy]ours?|[Rr]egards|[Ww]ith love|[Ll]ove|[Ff]rom)(?: (?:sincerely|truly|faithfully|lovingly))?[\s,]+((?:[A-Z][^\s.,!?।]*\s*){1,3})[.!।]?$/;
+const SIGNED = /(?:^|(?<=[.!?।])\s*)(?:[Yy]ours?|(?:(?:[Ww]ith|[Ww]arm|[Bb]est|[Kk]ind|[Ll]ovingly|[Tt]hanks and) )*[Rr]egards|[Ss]incerely|[Ww]ith love|[Ll]ove|[Ff]rom)(?: (?:sincerely|truly|faithfully|lovingly))?[\s,]+((?:[A-Z][^\s.,!?।]*\s*){1,3})(?:[.!।]?$|[.!।]\s+)/;
 
-/** "Your Jaju Aryan." closes a letter. It names the writer, and is not something to tell the reader. Saaras writes names with a capital. */
+/** "Your Jaju Aryan." closes a letter. It names the writer, and is not something to tell the reader. Saaras writes names with a capital.
+ *  Talk may go on after it, theirs or the room's. */
 export function closing(words) {
-  const [end = '', me] = SIGNED.exec(words.trim()) ?? [];
-  return { said: words.trim().slice(0, end ? -end.length : undefined).trim(), me: me?.trim() };
+  const [end, me] = SIGNED.exec(words.trim()) ?? [];
+  return { said: end ? words.trim().replace(end, ' ').trim() : words.trim(), me: me?.trim() };
+}
+
+const MAIL = '(?:e-?mail|mail|letter|ईमेल|मेल|लेटर)';
+const NAME = '(?!(?:that|saying|and|दैट)\\s)[^\\s.,।]+';
+const ASKING = [ // English is also written as the microphone first spells it, "आई वॉन्ट टू राइट अ ईमेल टू रवि सर दैट"
+  `(?<want>(?:(?:i|we|आई|वी)\\s+(?:want|need|वॉन्ट|वांट|वॉंट|नीड)\\s+(?:to|टू)|(?:i|we)(?:'d|\\s+would)\\s+like\\s+to)\\s+)?(?:(?:(?:can|could)\\s+you|please|प्लीज)\\s+)*(?:write|send|राइट|सेंड|सेन्ड)\\s+(?:an?|अ|ए|एन|अन)\\s+${MAIL}`
+    + `(?:\\s+(?:to|टू)\\s+(?<who>${NAME}(?:\\s+${NAME}){0,3}))?(?:\\s+(?:(?:and\\s+say|saying)(?:\\s+that)?|that|दैट)(?=\\s)|\\s*(?:[.।]|$))`,
+  `(?:(?:yeh?|ये|यह)\\s+)?(?<want>(?:mujhe|मुझे)\\s+)?(?:(?<who>(?:\\S+\\s+){1,3}?)(?:ko|को)\\s+)?(?:(?:ek|एक)\\s+)?${MAIL}\\s+`
+    + '(?:(?:लिखनी|लिखना|भेजनी|भेजना|करनी|करना|likhn[ai]|bhejn[ai]|karn[ai])\\s+(?:है|hai)|(?:कर|लिख|भेज|kar|likh|bhej)\\s+(?:दो|देना|दीजिए|do|dena|dijiye))(?:\\s+(?:ki|कि|की)(?=\\s)|\\s*(?:[.।]|$)|(?=\\s+(?:i|आई)\\s))',
+].map((ask) => new RegExp(`^(?:(?:hello|hi|ok|okay|हेलो|हैलो|ओके)[\\s,.।]+)?${ask}\\s*`, 'iu'));
+
+/** What the email should say, without the words that only ask for it: "I want to write an email to Ravi sir that".
+ *  An email to someone else is part of the message: "send an email to the client". */
+export function withoutAsking(about, to = '') {
+  let rest = about;
+  for (let i = 0; i < 2; i++) { // people ask once in Hindi and again in English
+    for (const pattern of ASKING) {
+      const { 0: ask = '', groups: { want, who } = {} } = pattern.exec(rest) ?? {};
+      const isTheirs = !who || plain(who) === plain(to) || who.trim().split(/\s+/).some((word) => !RESPECTFUL.test(word) && to.split(/\s+/).some((part) => soundsSame(word, part)));
+      if (isTheirs || (want && /^\p{Lu}/u.test(who))) rest = rest.slice(ask.length); // or it was for Ravi first, then "no wait, Priya"
+    }
+  }
+  return rest;
 }
 
 const HINDI = /[\u0900-\u097f]/;
@@ -73,7 +98,7 @@ export function asHeard(change, { desk, words }) {
   const at = Math.max(0, parts.findIndex((part) => !TITLE.test(part)));
   const said = words.split(/[\s,.!?।]+/).filter(Boolean);
   const signed = SIGN_OFF.exec(words)?.[0].split(/[\s,.!?।]+/) ?? [];
-  const isMe = said.some((word, i) => I_AM.test(said[i - 1] ?? '') && !AFTER_OTHERS.test(said[i + 1] ?? '') && !new RegExp(`^${RESPECT}$`, 'i').test(said[i + 1] ?? '') && soundsSame(word, parts[at]))
+  const isMe = said.some((word, i) => I_AM.test(said[i - 1] ?? '') && !AFTER_OTHERS.test(said[i + 1] ?? '') && !RESPECTFUL.test(said[i + 1] ?? '') && soundsSame(word, parts[at]))
     || signed.some((word) => soundsSame(word, parts[at]));
   if (isMe) return { ...change, blank: 'me' };
   if (said.some((word) => !isOtherName(parts[at], word))) return change;
