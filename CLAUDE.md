@@ -16,6 +16,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Independent review (24 Dec) | 15 problems found, all fixed. Server fixes have tests, browser fixes were checked by hand or by reading |
 | Tested with a real Sarvam key | **yes, by typing (25 Dec).** In the app: sample form read in 3.2 s, then form, email and calendar filled from one sentence, the email 3.1 s before it ended. `npm run check` passes. 105B readings take 0.1 to 0.2 s. 47 everyday sentences, some tried twice: 62 of 67 tries right. **26 Dec:** single tick sentences 24 of 24, corrections after a pause 10 of 12 (food all right, the misses were gender and bus) |
 | Lists and notes | **hidden (25 Dec)**: they failed 4 runs out of 4 on real 105B. The code and its tests are still there |
+| Nine more languages (28 Dec) | Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu. On real models, spoken by Bulbul: form and email to the right person 7 of 9 (both misses were misheard names), letters 17 of 18. Mid-sentence corrections, typed: 18 of 18. **No real speaker has tried them**, and calendar dates, ticks and pauses were not tried in them |
 | Real microphone | **twice, by the user.** The second time (28 Dec, screen recording, a 45 s email) gave three emails and lost most of the message. Fixed and replayed with the same words and timing on the real models: one email with everything in it, 3 of 3. **A person has not yet talked to the version with this fix** |
 | Everyday sentences as the microphone writes them (28 Dec) | 40 of 43 right on real 105B, 19 of 32 before the fixes. The usual misses are spellings of names |
 | Tested with a real form or a real phone | **no** |
@@ -89,7 +90,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **What belongs on another page is dropped by code** (`NOT_HERE` in `session.js`), and the person is told at the pause. The prompts do not know about pages, because changing one rule moves others.
 - **"Open in Gmail" is the main button on a computer.** It opens Gmail with the email written, and the person presses Send. Really sending would need a Google sign-in, Google's review of the app, and breaking rule 1. Phones do not get it, because there the link opens the inbox, not the email.
 - **Starting in one tab stops the person's other tab** (`otherTabs` in `app.js`), and leaving a page gives the turn back. Without both, someone who wrote an email and then opened the form page, in this tab or another, was told "Someone else is talking".
-- **Language is a two-way switch, not a menu** (the user's choice): both answers show, and it takes one tap.
+- **Language is a two-way switch** (the user's choice): both answers show, and it takes one tap. The other nine are in a small "More" menu beside it, because eleven do not fit. Picking in one clears the other, so `#language :checked` is always the choice.
 - **Lists and notes are hidden in three places:** `HIDDEN` in `session.js` drops them, rule 12 in `prompts.js` skips them, and the pages no longer offer them. Saved ones still show in the browser that saved them, from `localStorage`.
 - **A tick that was heard must be confirmed, like a name.** It is marked red and holds back the PDF. A wrong food or allergy tick is easy to miss.
 - **Code keeps one of two opposite squares ticked** (`settleOpposites`): veg and non-veg, yes and no, male and female, boy and girl. Asking the model to do it, by rule or by example, made other ticks worse. Other choices, such as blood groups, can still end up with two ticks, both marked red.
@@ -129,6 +130,8 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **The key goes in `.env`, never `.env.example`.** The example file is published.
 - **Sarvam 105B: 60 requests a minute for the whole account** on pay-as-you-go. One live talker can use most of it, so one person talks at a time.
 - **Saaras partials are always plain transcription.** `mode` (codemix, translit) applies to finals only, so "Ravi" may arrive as "रवि" until the pause.
+- **Odia is `or-IN` when Saaras listens live and `od-IN` everywhere else.**
+- **"Email தமிழில் எழுதுங்க" needs the language's name in its own letters** in `namesLanguage`, or the request is dropped. The voice for every language is one Hindi voice (`VOICE`).
 - **Sarvam Vision gives positions per block, and a table is one block.** It cannot tell you where the empty boxes are.
 - **Document AI keeps uploads for 45 days by default** (another docs page says 8).
 - **Mail links cannot carry a file, and share sheets cannot carry an address.** So an email with the form attached needs one paste.

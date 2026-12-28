@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSarvam, SarvamError } from '../server/sarvam.js';
-import { draftPrompt, namingPrompt, parseNames, readingPrompt, withForm } from '../server/prompts.js';
+import { draftPrompt, LANGUAGES, namesLanguage, namingPrompt, parseNames, readingPrompt, withForm } from '../server/prompts.js';
 import { apply, emptyDesk, setForm } from '../server/desk.js';
 import { startFake } from './fake-sarvam.js';
 
@@ -154,6 +154,25 @@ test('the naming prompt shows the picture and lists every number', () => {
   const [, user] = namingPrompt({ text: 'Name', blanks: [{ n: 1, type: 'comb', cells: 12 }], image: 'data:image/jpeg;base64,AAAA', language: 'hi-IN' });
   assert.match(user.content[0].text, /1: a row of 12 squares/);
   assert.equal(user.content[1].image_url.url, 'data:image/jpeg;base64,AAAA');
+});
+
+test('the questions about a form are asked in the language the person speaks', () => {
+  const asks = (language) => namingPrompt({ text: 'Name', blanks: [{ n: 1, type: 'box' }], image: 'x', language })[1].content[0].text;
+  assert.match(asks('ta-IN'), /LANGUAGE:\nTamil\n/);
+  assert.match(asks('en-IN'), /LANGUAGE:\nEnglish\n/);
+});
+
+test('each language offered can be asked for by name, in its own letters', () => {
+  for (const words of ['বাংলায় লিখো', 'தமிழில் எழுதுங்க', 'తెలుగులో రాయండి', 'मराठीत लिही', 'ગુજરાતીમાં લખો', 'ಕನ್ನಡದಲ್ಲಿ ಬರೆಯಿರಿ', 'മലയാളത്തിൽ എഴുതൂ', 'ਪੰਜਾਬੀ ਵਿੱਚ ਲਿਖੋ', 'ଓଡ଼ିଆରେ ଲେଖ', 'हिंदी में लिखो', ...Object.values(LANGUAGES)]) assert.ok(namesLanguage(words), words);
+  assert.ok(!namesLanguage('நான் வெள்ளிக்கிழமை late-ஆ வருவேன்'));
+});
+
+test('Odia has a code of its own when Saaras listens live', async (t) => {
+  const { fake, sarvam } = await setup(t);
+  const ear = sarvam.listen({ language: 'od-IN', onPartial() {}, onFinal() {}, onError: assert.fail });
+  await soon();
+  assert.equal(fake.listeners[0].query.get('language_code'), 'or-IN');
+  await ear.end();
 });
 
 test('an answer cut off for length is a failure, not a short answer', async (t) => {

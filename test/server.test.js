@@ -148,7 +148,7 @@ test('nonsense and oversized claims do not bring the server down', async (t) => 
   const { ws, tell, until, got } = await join();
   ws.send('not json');
   for (const m of [null, 5, {}, { type: 'say' }, { type: 'typing', text: 7 }, { type: 'hand', id: '__proto__', blank: 'x' }, { type: 'hand', id: 'mail1', blank: {} }, { type: 'lock', id: 'constructor', on: true },
-    { type: 'talk', today: 'yesterday; drop', language: 'hi-IN' }, { type: 'talk', today: '2026-12-24', language: '../..' },
+    { type: 'talk', today: 'yesterday; drop', language: 'hi-IN' }, { type: 'talk', today: '2026-12-24', language: '../..' }, { type: 'talk', today: '2026-12-24', language: 'constructor' },
     { type: 'form' }, { ...FORM, plain: 'https://evil.example/x.jpg' }, { ...FORM, plain: 'data:image/jpeg;base64,AAAA' }, { ...FORM, blanks: [] }, { ...FORM, blanks: [{ n: 'x', type: 'box' }] }, { ...FORM, blanks: Array(500).fill({ n: 1, type: 'box' }) },
     { type: 'field', n: 1, label: {} }]) tell(m);
   await wait(50);
@@ -156,6 +156,15 @@ test('nonsense and oversized claims do not bring the server down', async (t) => 
   assert.ok(!got.some((m) => m.type === 'talking'));
   tell({ ...TALK, typed: true });
   await until('talking');
+});
+
+test('someone can talk in Tamil', async (t) => {
+  const { join, fake } = await setup(t);
+  const { tell, until } = await join();
+  tell({ ...TALK, language: 'ta-IN' });
+  await until('talking');
+  await wait(50);
+  assert.equal(fake.listeners[0].query.get('language_code'), 'ta-IN');
 });
 
 test('starting again straight after stopping works, even while the last words are still coming back', async (t) => {

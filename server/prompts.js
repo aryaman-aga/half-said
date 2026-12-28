@@ -16,7 +16,11 @@ const EXAMPLE_NAMES = [ // as the model writes them, and as people may have said
 export const isBorrowed = (value, said) => EXAMPLE_NAMES.some(([name, heard]) => name.test(value) && !heard.test(said));
 /** The model also copies a name or a language nobody has just said, so each needs its own word. */
 export const maySign = (words) => /\bnaam\b|\bnames?\b|नाम|नेम/i.test(words);
-export const namesLanguage = (words) => /hindi|english|angre[zj]i|marathi|gujarati|punjabi|bengali|bangla|tamil|telugu|kannada|malayalam|urdu|odia|हिंदी|हिन्दी|अंग्रे|इंग्लिश|मराठी|गुजराती|पंजाबी|बंगाली|बांग्ला|तमिल|तेलुगु|तेलुगू|कन्नड|मलयालम|उर्दू|ओडिया/i.test(words.normalize('NFD').replace(/\u093C/g, ''));
+export const LANGUAGES = {
+  'hi-IN': 'Hindi', 'en-IN': 'English', 'bn-IN': 'Bengali', 'gu-IN': 'Gujarati', 'kn-IN': 'Kannada', 'ml-IN': 'Malayalam',
+  'mr-IN': 'Marathi', 'od-IN': 'Odia', 'pa-IN': 'Punjabi', 'ta-IN': 'Tamil', 'te-IN': 'Telugu',
+};
+export const namesLanguage = (words) => /hindi|english|angre[zj]i|marathi|gujarati|punjabi|bengali|bangla|tamil|telugu|kannada|malayalam|urdu|odia|हिंदी|हिन्दी|अंग्रे|इंग्लिश|मराठी|गुजराती|पंजाबी|बंगाली|बांग्ला|तमिल|तेलुगु|तेलुगू|कन्नड|मलयालम|उर्दू|ओडिया|বাংলা|தமிழ|తెలుగు|ગુજરાતી|ಕನ್ನಡ|മലയാള|ਪੰਜਾਬੀ|ଓଡ\u0B3C?ିଆ/i.test(words.normalize('NFD').replace(/\u093C/g, ''));
 const ADDRESS_WORD = /@|\bat the rate\b|एट द रेट/i;
 
 const THIS = '(?:is ?ko|ise|is ?se|इस ?को|इसे|इस ?से)';
@@ -188,7 +192,7 @@ const SHAPES = { box: 'an empty box', line: 'a line to write on', tick: 'a small
 
 export function namingPrompt({ text, blanks, image, language }) {
   const list = blanks.map((b) => `${b.n}: ${b.type === 'comb' ? `a row of ${b.cells} squares, one letter each` : SHAPES[b.type] ?? SHAPES.box}`).join('\n');
-  const words = `LANGUAGE:\n${language === 'en-IN' ? 'English' : 'Hindi'}\n\nNUMBERS:\n${list}\n\nTHE PRINT ON THE FORM:\n${text || '(not available, read it from the picture)'}`;
+  const words = `LANGUAGE:\n${LANGUAGES[language] ?? 'Hindi'}\n\nNUMBERS:\n${list}\n\nTHE PRINT ON THE FORM:\n${text || '(not available, read it from the picture)'}`;
   return [
     { role: 'system', content: NAMING },
     { role: 'user', content: [{ type: 'text', text: words }, { type: 'image_url', image_url: { url: image } }] },

@@ -6,6 +6,8 @@ Talk once, and the paperwork is written before you finish the sentence. Photogra
 
 **Try it: [halfsaid.onrender.com](https://halfsaid.onrender.com).** If nobody has used it for a while, the app behind that page takes about a minute to wake up. "Use a sample form" works without a photo.
 
+**Speak in** Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu or English, or mix in English words. The form fills in English letters. Emails are in English unless you ask, as in "email தமிழில் எழுதுங்க".
+
 Made for the Sarvam Year-End Hackathon, track Stop Procrastinating. Powered by Sarvam, not made by Sarvam.
 
 ## Run it

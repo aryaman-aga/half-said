@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { LANGUAGES } from './prompts.js';
 import { createSarvam } from './sarvam.js';
 import { Budget, Session } from './session.js';
 
@@ -26,8 +27,8 @@ const MAX_BLANKS = 90;
 const PING_MS = 25_000; // keeps hosting proxies from closing a quiet socket
 
 const PAPER = /^(?:form|(?:mail|event|note)\d{1,3})$/;
+const isLanguage = (code) => Object.hasOwn(LANGUAGES, code);
 const BLANK = /^(?:to|about|attach|language|body|subject|what|when|time|place|title|as|\d{1,3})$/;
-const LANGUAGES = ['hi-IN', 'en-IN'];
 const PAGES = ['form', 'email', 'date'];
 const SHAPES = ['box', 'line', 'comb', 'tick'];
 const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
@@ -128,7 +129,7 @@ export function createApp({ sarvam, limits: given = {} }) {
       const isPaper = typeof m?.id === 'string' && PAPER.test(m.id);
       switch (m?.type) {
         case 'talk': {
-          if (session.talking || !isDay(m.today) || !LANGUAGES.includes(m.language)) return;
+          if (session.talking || !isDay(m.today) || !isLanguage(m.language)) return;
           wanted = { today: m.today, language: m.language, typed: m.typed === true, page: PAGES.includes(m.page) ? m.page : 'form' };
           if (!line.includes(me)) return queueUp();
           isBack = line[0] === me;
@@ -145,7 +146,7 @@ export function createApp({ sarvam, limits: given = {} }) {
           if (!isPhoto(m.plain) || !isPhoto(m.marked) || !isBlanks(m.blanks)) return;
           const message = refusal('form', visitor);
           if (message) return send({ type: 'refused', what: 'form', message });
-          return void session.form({ language: LANGUAGES.includes(m.language) ? m.language : undefined, plain: m.plain, marked: m.marked, blanks: m.blanks.map(({ n, type, cells }) => ({ n, type, cells: isNumber(cells) ? cells : 0 })) });
+          return void session.form({ language: isLanguage(m.language) ? m.language : undefined, plain: m.plain, marked: m.marked, blanks: m.blanks.map(({ n, type, cells }) => ({ n, type, cells: isNumber(cells) ? cells : 0 })) });
         }
         case 'clear': return session.clearForm();
         case 'hand': return isPaper && typeof m.blank === 'string' && BLANK.test(m.blank) ? session.hand(m.id, m.blank) : undefined;

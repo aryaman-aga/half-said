@@ -169,6 +169,10 @@ function onLost() {
 
 otherTabs.onmessage = () => { if (mode !== 'idle') { leave(); say('Stopped here, because you started in another tab.'); } };
 addEventListener('pagehide', () => { if (mode !== 'idle') leave(); }); // the browser may keep a page it has left, frozen and still holding the turn
+$('#language').onchange = ({ target }) => { // one choice at a time, so `#language :checked` is always it
+  if (target.id !== 'more') return void ($('#more').value = '');
+  for (const radio of document.querySelectorAll('#language input')) radio.checked = !target.value && radio.value === 'hi-IN';
+};
 $('#mic').onclick = talk;
 $('#typed').oninput = () => { isEntered = false; typed(); };
 $('#typed').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) finishTyping(); };

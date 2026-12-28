@@ -161,6 +161,11 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
 #language label:has(:checked) { background: var(--on-mat); color: var(--mat-deep); font-weight: 600; }
 #language label:has(:focus-visible) { outline: 3px solid #ffb300; outline-offset: 2px; }
 #language input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+#more { width: 6.2rem; min-height: 2.65rem; padding: .2rem .3rem 0 .7rem; border: 0; border-radius: 2px; background: none; color: inherit; font: inherit; cursor: pointer; }
+#more:hover { background: #ffffff1f; }
+#more:has(option:not([value=""]):checked) { background: var(--on-mat); color: var(--mat-deep); font-weight: 600; }
+#more:focus-visible { outline: 3px solid #ffb300; outline-offset: 2px; }
+#more option { background: #fff; color: #111; }
 #language:disabled { opacity: .55; }
 #language:disabled label { cursor: default; }
 
@@ -187,5 +192,7 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
   #mic { min-height: 3.25rem; padding-inline: .5rem; white-space: nowrap; }
   #i-speak { display: none; }
   #language label { padding-inline: .6rem; }
+  .language, #language, #language label, #more { flex: 1; }
+  #language label { justify-content: center; }
   .sheet[data-step=corners] h2 { order: -1; }
 }

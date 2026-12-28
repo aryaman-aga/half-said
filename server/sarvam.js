@@ -101,7 +101,7 @@ export function createSarvam({ key, base = 'https://api.sarvam.ai', pollMs = 100
     /** Saaras realtime: words as the person says them. */
     listen({ language, onPartial, onFinal, onError }) {
       const query = new URLSearchParams({
-        language_code: language,
+        language_code: language === 'od-IN' ? 'or-IN' : language, // Odia's code here only
         model: 'saaras:v4',
         stream_type: 'fast',
         mode: 'codemix', // finals only: English in Latin script, spoken numbers as digits
