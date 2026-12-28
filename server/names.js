@@ -54,6 +54,16 @@ export function closing(words) {
 const HINDI = /[\u0900-\u097f]/;
 const inEnglish = (name) => latin(name).replace(/(?<!\S)[a-z]/g, (letter) => letter.toUpperCase());
 
+const NAMING_ME = [
+  /^(?:\S+[,\s]+)?(?:मैं|मै|main|mai|mein)\s+((?:(?!(?:को|से|में|पर|नहीं|सच|झूठ|ko|se|mein|par|nahi|nahin|sach|jhooth?)\s)[^\s.,!?।]+\s+){1,3})(?:बोल|bol)\s+(?:रह|rah)/iu,
+  /^(?:\w+[,\s]+)?(?:[Tt]his is|I am|I'm)\s+((?:[A-Z][^\s.,!?]*\s*){1,3})(?:[.,]|speaking|here)/,
+];
+/** "Main Rahul bol raha hoon, Ravi sir ko email kar do": the real model skips the first half when it comes in the same breath. */
+export function speaking(words) {
+  const name = NAMING_ME.map((pattern) => pattern.exec(words.trim())?.[1]).find(Boolean);
+  return name && inEnglish(name.trim());
+}
+
 /** The change a name on the "To" line really stands for. The real model takes "main Rahul bol raha hoon" for a letter to Rahul,
  *  and writes a famous name in place of a rare one. */
 export function asHeard(change, { desk, words }) {

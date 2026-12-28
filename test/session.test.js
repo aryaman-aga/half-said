@@ -710,3 +710,35 @@ test('a Hindi word left in an English letter is written in English letters', asy
   await until(() => sent.some((m) => m.type === 'draft' && m.done));
   assert.match(sent.findLast((m) => m.type === 'draft' && m.done).text, /Happy Birthday beta!/);
 });
+
+test('an email is signed by whoever said their name before asking for it, in one breath', async (t) => {
+  const { session, value, until } = await setup(t);
+  session.say('main Rahul bol raha hoon, email Ravi about fees.');
+  await until(() => value('mail1', 'me') === 'Rahul', 'the name');
+  assert.equal(value('mail1', 'to'), 'Ravi');
+});
+
+test('a letter that stayed in Hindi is written again, and never shown', async (t) => {
+  const letters = ['Trial Balance का काम Account Check करना होता है।', 'The trial balance checks the account.'];
+  const { session, sent, until } = await setup(t, { draft: () => `Subject: Trial balance\n\nHello {name},\n\n${letters.shift()}\n\nRegards,\n{me}` });
+  session.say('email Ravi about the trial balance.');
+  await until(() => sent.some((m) => m.type === 'draft' && m.done));
+  assert.match(sent.findLast((m) => m.type === 'draft' && m.done).text, /checks the account/);
+  assert.equal(sent.some((m) => m.type === 'draft' && /karana|करना/.test(m.text)), false);
+});
+
+test('a sentence the reading makes nothing of is kept in the email, unless it was said to someone in the room', async (t) => {
+  const { fake, value, session, sent, until } = await saysInTurn(t, [['Ravi sir ko email karo ki main kal nahi aaunga.', 'mail1.to=Ravi sir\nmail1.about=main kal nahi aaunga']]);
+  const say = async (words) => { session.say(words); await until(() => sent.some((m) => m.type === 'words' && m.said === words), words); return value('mail1', 'about'); };
+  fake.noul = () => 0.3;
+  assert.equal(await say('Baaki sab theek hai.'), 'main kal nahi aaunga. Baaki sab theek hai.');
+  fake.noul = () => 0.9;
+  assert.equal(await say('Mummy, main aa raha hoon.'), 'main kal nahi aaunga. Baaki sab theek hai.');
+  fake.fail.judge = [500, 500, 500];
+  assert.equal(await say('Laptop mere paas hai.'), 'main kal nahi aaunga. Baaki sab theek hai. Laptop mere paas hai.');
+});
+
+test('a number is nobody to write to', async (t) => {
+  const { papers } = await saysInTurn(t, [['attaees ka kaam dekhna hai.', 'mail1.to=28']]);
+  assert.deepEqual(papers(), {});
+});

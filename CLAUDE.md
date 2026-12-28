@@ -80,7 +80,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Code keeps the message, not the model (28 Dec).** After a pause, `goOn` adds the person's own words to what the email already says. The model used to write the whole message out again each time, and whatever it left out was lost. The letter prompt sorts out corrections, so nothing is ever taken out of the message.
 - **An email goes on until someone else or "another email" is named** (`goOn`). "Client ko bhi bata dijiyega" is a request to the reader, not an email to the client (`asksReader`).
 - **A new calendar entry needs a title or the word "calendar"** (`goOn`), so "kal 8 tareekh hai" makes none. **While an email is being said it needs the word itself**, because a meeting in a message kept becoming a date card.
-- **"Main Rahul bol raha hoon" and "Your Jaju Aryan" name the writer,** by code (`asHeard`, `closing`), and a name said before the email is remembered for it.
+- **"Main Rahul bol raha hoon" and "Your Jaju Aryan" name the writer,** by code (`speaking`, `asHeard`, `closing`), in the same breath as the email or before it.
 - **Letters are written with no randomness** (temperature 0). At 0.3 a letter now and then left out a date.
 - **"Isko Priya ko bhej do" sends the form, by code** (`withForm`). An example for it made "jagah ko kar do Rajasthan" fail 5 times in 12.
 - **The model never gives positions on a form.** Code finds and numbers the boxes, the model only names the numbers.
@@ -142,5 +142,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 
 ## Hackathon constraints
 
+- **It closes at 12 AM IST on 30 Dec, so 29 Dec is the last full day** (their FAQ, read 28 Dec). The final submission form comes through Discord, not the site.
+- The leaderboard is 10% of the final score, the judges' review is 90%.
 - The repo must stay public. Commits count on 5 different days from 25 Dec (IST), so commit every day. Do not backdate commits.
 - **Building began on 24 Dec, before kickoff.** The user says this is allowed (25 Dec). Still to ask on Discord: do hackathon keys get higher limits?
