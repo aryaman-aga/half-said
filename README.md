@@ -15,7 +15,7 @@
 3. Tap a name with a red line to confirm its spelling. **Make the PDF** says what is still missing.
 4. Open [Answer a letter](https://half-said.onrender.com/reply), press **Use a sample letter**, then **Try this example**.
 
-Then press **Start talking** and say it your own way. One person can talk at a time, so you may wait for a turn.
+Then press **Start talking** and say it your own way. Five people can talk at once. If more come, you wait for a turn.
 
 ## What Sarvam does here
 

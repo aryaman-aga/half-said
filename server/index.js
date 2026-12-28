@@ -1,4 +1,4 @@
-// Serves the page and joins each browser to its own desk. One person talks at a time.
+// Serves the page and joins each browser to its own desk. Five people can talk at once, the rest wait.
 import { createServer } from 'node:http';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
@@ -17,7 +17,7 @@ const HEADERS = {
   'x-content-type-options': 'nosniff',
   'cache-control': 'no-cache',
 };
-const LIMITS = { talksPerVisitor: 15, talksPerDay: 150, formsPerVisitor: 8, formsPerDay: 80, trustProxy: false };
+const LIMITS = { atOnce: 5, talksPerVisitor: 15, talksPerDay: 150, formsPerVisitor: 8, formsPerDay: 80, trustProxy: false };
 const PER_MINUTE = { read: 45, draft: 10 }; // Sarvam 105B allows 60 a minute for the whole account
 const AUDIO_BYTES_PER_MS = 32; // 16 kHz, 16-bit, mono
 const AUDIO_HEAD_START_MS = 5_000;
@@ -40,7 +40,7 @@ const isBlanks = (list) => Array.isArray(list) && list.length > 0 && list.length
 export function createApp({ sarvam, limits: given = {} }) {
   const limits = { ...LIMITS, ...given };
   const budget = new Budget(PER_MINUTE);
-  const line = []; // everyone who wants to talk. The first one is talking
+  const line = []; // everyone who wants to talk. The first `atOnce` are talking
   let day = '';
   let used = { talk: new Map(), form: new Map() }; // visitor to count. In memory only, and forgotten every day
 
@@ -75,9 +75,13 @@ export function createApp({ sarvam, limits: given = {} }) {
     const at = line.indexOf(who);
     if (at < 0) return;
     line.splice(at, 1);
-    if (at === 0) line[0]?.begin();
-    line.forEach((other, i) => { if (i >= Math.max(1, at)) other.send({ type: 'queue', ahead: i }); });
+    count();
+    if (at < limits.atOnce) line[limits.atOnce - 1]?.begin();
+    line.forEach((other, i) => { if (i >= Math.max(limits.atOnce, at)) other.send({ type: 'queue', ahead: i - limits.atOnce + 1 }); });
   }
+
+  /** The more people talk, the smaller each one's share of Sarvam's requests. */
+  function count() { budget.people = Math.max(1, Math.min(line.length, limits.atOnce)); }
 
   const wss = new WebSocketServer({
     server: http,
@@ -112,7 +116,8 @@ export function createApp({ sarvam, limits: given = {} }) {
     function queueUp() {
       isBack = false;
       line.push(me);
-      if (line.length === 1) me.begin(); else send({ type: 'queue', ahead: line.length - 1 });
+      count();
+      if (line.length <= limits.atOnce) me.begin(); else send({ type: 'queue', ahead: line.length - limits.atOnce });
     }
 
     ws.on('message', (data, isBinary) => {
@@ -133,7 +138,7 @@ export function createApp({ sarvam, limits: given = {} }) {
           if (session.talking || !isDay(m.today) || !isLanguage(m.language)) return;
           wanted = { today: m.today, language: m.language, typed: m.typed === true, page: PAGES.includes(m.page) ? m.page : 'form' };
           if (!line.includes(me)) return queueUp();
-          isBack = line[0] === me;
+          isBack = line.indexOf(me) < limits.atOnce;
           return;
         }
         case 'stop': {

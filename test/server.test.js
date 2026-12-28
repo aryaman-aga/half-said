@@ -64,8 +64,26 @@ test('typed words become a paper, from start to finish', async (t) => {
   assert.ok(!JSON.stringify(got).includes('secret-key'));
 });
 
-test('one person talks at a time, and the next is let in when they stop', async (t) => {
+test('five people talk at once, and the sixth is let in when one of them stops', async (t) => {
   const { join } = await setup(t);
+  const people = await Promise.all(Array.from({ length: 7 }, () => join()));
+  const [, , third, , , sixth, seventh] = people;
+  for (const who of people.slice(0, 5)) { who.tell({ ...TALK, typed: true }); await who.until('talking'); }
+  sixth.tell(TALK);
+  await sixth.until('queue', (m) => m.ahead === 1);
+  seventh.tell(TALK);
+  await seventh.until('queue', (m) => m.ahead === 2);
+  third.tell({ type: 'stop' });
+  await sixth.until('talking');
+  await seventh.until('queue', (m) => m.ahead === 1);
+  assert.ok(!seventh.got.some((m) => m.type === 'talking'));
+  for (const [i, name] of [[0, 'Ravi'], [1, 'Priya']]) people[i].tell({ type: 'say', text: `email ${name} about fees.` });
+  for (const [i, name] of [[0, 'Ravi'], [1, 'Priya']]) await people[i].until('desk', (m) => m.papers.mail1?.blanks.to?.value === name);
+  assert.ok(!JSON.stringify(people[0].got).includes('Priya'), 'nobody sees the words of another');
+});
+
+test('when only one may talk, the next is let in when they stop', async (t) => {
+  const { join } = await setup(t, { atOnce: 1 });
   const a = await join();
   const b = await join();
   const c = await join();
@@ -83,7 +101,7 @@ test('one person talks at a time, and the next is let in when they stop', async 
 });
 
 test('leaving the queue lets the others move up', async (t) => {
-  const { join } = await setup(t);
+  const { join } = await setup(t, { atOnce: 1 });
   const a = await join();
   const b = await join();
   const c = await join();

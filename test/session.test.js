@@ -409,6 +409,57 @@ test('safety kinds do not depend on the model noticing them', async (t) => {
   assert.deepEqual(papers().form.fields.map((f) => f.kind), ['name', 'id', 'sign']);
 });
 
+test('the more people talk, the less often each is read in the middle of a sentence', async (t) => {
+  const count = async (people) => {
+    const budget = new Budget({ read: 500, draft: 500 });
+    budget.people = people;
+    const { session, reads } = await setup(t, {}, { budget, times: { ...TIMES, gap: 40 } });
+    let words = 'email Ravi about';
+    for (let i = 0; i < 40; i++) { session.typing(words += ` thing${i}`); await wait(10); }
+    return reads().length;
+  };
+  const [alone, crowded] = [await count(1), await count(5)];
+  assert.ok(alone >= 6, `${alone} readings alone`);
+  assert.ok(crowded >= 1 && crowded <= 4, `${crowded} readings in a crowd`);
+});
+
+test('in a crowd the last readings of the minute are kept for finished sentences', async (t) => {
+  const budget = new Budget({ read: 8, draft: 5 });
+  budget.people = 5;
+  const { session, reads, value, until } = await setup(t, {}, { budget });
+  session.typing('email Ravi about fees');
+  await wait(60);
+  assert.equal(reads().length, 0);
+  session.say('email Ravi about fees.');
+  await until(() => value('mail1', 'to') === 'Ravi');
+});
+
+test('in a crowd the last letters of the minute are kept for finished sentences', async (t) => {
+  const budget = new Budget({ read: 500, draft: 8 });
+  budget.people = 5;
+  const { fake, session, value, until } = await setup(t, {}, { budget });
+  const drafts = () => fake.requests.filter((r) => r.kind === 'draft');
+  session.typing('email Ravi about the school fees will come late this month');
+  await until(() => value('mail1', 'about'));
+  await wait(60);
+  assert.equal(drafts().length, 0);
+  session.say('email Ravi about the school fees will come late this month.');
+  await until(() => drafts().length === 1, 'the letter');
+});
+
+test('in a crowd the last letters of the minute wait for whoever has finished talking', async (t) => {
+  const budget = new Budget({ read: 500, draft: 5 });
+  budget.people = 5;
+  const { fake, session, papers, until } = await setup(t, {}, { budget });
+  const drafts = () => fake.requests.filter((r) => r.kind === 'draft');
+  session.say('email Ravi about fees.');
+  await until(() => papers().mail1?.blanks.to.stage === 'ink');
+  await wait(60);
+  assert.equal(drafts().length, 0);
+  session.stop();
+  await until(() => drafts().length === 1, 'the letter');
+});
+
 test('a letter starts while they are still talking, and leaves requests for the one at the pause', async (t) => {
   const budget = new Budget({ read: 500, draft: 5 });
   const { fake, session, until } = await setup(t, {}, { budget, times: { ...TIMES, sketch: 30 } });

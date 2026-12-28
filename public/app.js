@@ -188,7 +188,7 @@ function onMessage(m) {
       if (isTyping) typed();
       if (isEntered) finishTyping();
       return show();
-    case 'queue': return say(m.ahead === 1 ? 'Someone else is talking. You are next.' : `${m.ahead} people are ahead of you. Your turn starts by itself.`);
+    case 'queue': return say(m.ahead === 1 ? 'Others are talking. You are next.' : `You are number ${m.ahead} in the queue. Your turn starts by itself.`);
     case 'words':
       if (!isSpoken) return;
       if (m.said) spoken += `${m.said} `;

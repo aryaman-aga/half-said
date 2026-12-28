@@ -6,7 +6,7 @@ import { digitsIn, lastRun, Numbers, startsWithDigit } from './numbers.js';
 import { asksToWrite, doubts, draftPrompt, isBorrowed, isForm, LANGUAGES, mayAttach, maySign, namesLanguage, namingPrompt, parseNames, readingPrompt, roomTalk, wasSaid, withForm } from './prompts.js';
 
 const TIMES = {
-  gap: 1200, // between two readings
+  gap: 1200, // between two readings, for each person talking
   idle: 300, // no new word for this long is worth a reading
   hold: 1200, // a number hanging at a pause may go on
   settle: 1700, // quiet before spoken words count as finished. People stop for breath in the middle of a sentence
@@ -31,7 +31,7 @@ const DOUBT = 0.6;
 const FULL_NUMBER = 10; // digits. Nothing longer is likely to follow
 const YEAR = /^(?:19|20)\d\d$/;
 const BUSY_TRIES = 5; // when Sarvam says there are too many requests
-const DRAFT_TRIES = 12; // about half a minute, by when an older request no longer counts
+const DRAFT_TRIES = 26; // about a minute, by when no older request counts any more
 const ASIDE = 0.75; // sentences of the email reached 0.72, most room talk starts at 0.77. Better a stray sentence than a lost one
 const ASIDE_MS = 1500;
 const CORRECTION = /(?:^|\s)(?:nahi|nahin|nhi|no|wait|sorry|actually|matlab|balki|instead|ruko|नहीं|नही|मतलब|सॉरी|बल्कि|रुको)[,.]?\s+\S/iu;
@@ -52,6 +52,7 @@ const withRules = (field) => (['text', 'number'].includes(field.kind) && kindOf(
 /** Requests allowed in any one minute, shared by every visitor because Sarvam counts the whole account. */
 export class Budget {
   #used = {};
+  people = 1; // talking now
   constructor(limits, now = Date.now) { this.limits = limits; this.now = now; }
   left(kind) {
     this.#used[kind] = (this.#used[kind] ?? []).filter((at) => at > this.now() - 60_000);
@@ -209,8 +210,10 @@ export class Session {
     while (same < words.length && words[same] === this.#readText[same]) same++;
     const fresh = words.slice(words.lastIndexOf(' ', same) + 1);
     if (!quiet && !isQuiet && (fresh.match(WORDS)?.length ?? 0) < NEW_WORDS && !CORRECTION.test(` ${fresh}`)) return;
-    const early = this.#startedAt + this.times.gap - Date.now();
+    const { people } = this.budget;
+    const early = this.#startedAt + this.times.gap * people - Date.now();
     if (early > 0) return this.#later('read', early, () => this.#consider(quiet));
+    if (people > 1 && this.budget.left('read') <= 2 * (people - 1)) return this.#later('read', this.times.retry, () => this.#consider(quiet)); // finished sentences matter more
     this.#read(false);
   }
 
@@ -451,7 +454,7 @@ export class Session {
   #maySketch(id, { about, to }) {
     const old = this.#drafts.get(id);
     return about && (withoutAsking(about.value, to?.value).match(WORDS)?.length ?? 0) >= SKETCH_WORDS
-      && (!old || (old.done && Date.now() - old.at > this.times.sketch)) && this.budget.left('draft') > SPARE;
+      && (!old || (old.done && Date.now() - old.at > this.times.sketch)) && this.budget.left('draft') > SPARE + this.budget.people - 1;
   }
 
   async #draft(id, key, facts) {
@@ -461,7 +464,9 @@ export class Session {
     this.send({ type: 'draft', id, again: true }); // what is on the card is out of date from now on
     for (let tries = 0, most = 2; tries < most; tries++) {
       try {
-        if (!this.budget.take('draft')) throw Object.assign(new Error('budget'), { status: 429 });
+        const { people } = this.budget;
+        const isKept = this.talking && people > 1 && this.budget.left('draft') <= people; // for those who have finished
+        if (isKept || !this.budget.take('draft')) throw Object.assign(new Error('budget'), { status: 429 });
         let text = '';
         const letter = () => this.#numbers.restore(facts.language ? text : text.replace(/[\u0900-\u0963]+/g, latin)); // a "बेटा" left in an English one
         const isUntranslated = () => !facts.language && text.match(/[\u0900-\u0963\u0980-\u0d7f]+/g)?.length > 2; // any Indian script. Now and then the model just copies
