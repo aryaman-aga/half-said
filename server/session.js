@@ -1,6 +1,6 @@
 // One visitor: hears words, decides when to read them, and keeps the desk. Start here.
 import { apply, dayOf, emptyDesk, goOn, isStillSaid, leftOut, mark, openLetter, skipped, parseLine, setForm, steady } from './desk.js';
-import { asHeard, closing, latin, speaking, withoutAsking } from './names.js';
+import { asHeard, closing, isMyself, latin, speaking, withoutAsking } from './names.js';
 import { digitsIn, lastRun, Numbers, startsWithDigit } from './numbers.js';
 import { doubts, draftPrompt, isBorrowed, isForm, mayAttach, maySign, namesLanguage, namingPrompt, parseNames, readingPrompt, roomTalk, wasSaid, withForm } from './prompts.js';
 
@@ -88,6 +88,7 @@ export class Session {
   #ear = null;
   #day = { today: '', language: 'hi-IN' };
   #speaker = ''; // who they said they are, for an email they ask for later
+  #signedOff; // the email they last closed with "Regards, Aryaman"
   #page = 'form'; // or email or date. The form page takes all three
   #elsewhere; // what they were last told belongs on another page
   talking = false;
@@ -233,7 +234,12 @@ export class Session {
     const isStale = () => this.#reading !== reading || this.#gone.signal.aborted;
     const isAway = (change) => this.#notHere(change) !== undefined;
     const isAwayMail = (change) => isAway(change) && !change.id?.startsWith('event'); // a date on the email page may still be part of the message
-    const wanted = (changes) => this.#signed(goOn(this.#base, changes.filter((change) => !isAwayMail(change)), words), words);
+    const isSigned = this.#signedOff !== undefined && this.#signedOff === openLetter(this.#base);
+    let isChecked = !isSigned; // what comes after "Regards, Aryaman" is not shown before we know it is no talk in the room
+    const wanted = (changes) => {
+      const all = this.#signed(goOn(this.#base, changes.filter((change) => !isAwayMail(change)), words), words);
+      return !isChecked && skipped(this.#base, all, words, true) ? [] : all;
+    };
     const on = (changes) => apply(this.#base, withForm(wanted(changes).filter((change) => !isAway(change)), { desk: this.#base, words }));
     const earlier = on(this.#last.changes);
     const isWhole = !this.#partial; // a finished sentence is heard well enough to be believed at once
@@ -246,7 +252,8 @@ export class Session {
         if (change.blank === 'about' && isForm(change.value)) Object.assign(change, { blank: 'attach', value: 'form' });
         if (change.blank === 'attach' && !mayAttach({ desk: this.#base, before: this.#before, words })) return;
         if (change.blank === 'address' && !wasSaid(change.value, words)) return;
-        if (change.blank === 'to' && !/\p{L}/u.test(change.value)) return; // "attaees ka kaam" is no email to 28
+        if (change.blank === 'to' && (!/\p{L}/u.test(change.value) || isMyself(change.value))) return; // "attaees ka kaam" is no email to 28
+        if (change.blank === 'subject' && !isStillSaid(change.value, words)) return; // the model's own idea
         if (change.blank === 'me' && !maySign(words)) return;
         if (change.blank === 'language' && !namesLanguage(words)) return;
         if (change.blank === 'about' && !closing(words).said) return;
@@ -258,10 +265,12 @@ export class Session {
       });
       if (isStale()) return;
       const kept = isRead ? this.#last.changes : leftOut(this.#base, this.#last.changes, changes)
-        .filter((change) => change.blank !== 'about' || isStillSaid(change.value, closing(words).said));
+        .filter((change) => !['about', 'subject'].includes(change.blank) || isStillSaid(change.value, closing(words).said));
       changes.unshift(...kept);
-      const letter = settle && !changes.some(isAwayMail) && skipped(this.#base, wanted(changes), words);
+      const letter = settle && !changes.some(isAwayMail) && skipped(this.#base, wanted(changes), words, isSigned);
       if (letter && await this.#isMessage(letter, words)) changes.push({ id: letter, blank: 'about', value: closing(words).said });
+      else if (letter && isSigned) changes.length = 0;
+      isChecked ||= settle;
       if (isStale()) return;
       this.#reading = null;
       this.#failures = 0;
@@ -269,6 +278,7 @@ export class Session {
       const next = mark(reading.shown, on(changes), settle);
       const elsewhere = [...changes.filter(isAwayMail), ...wanted(changes).filter(isAway)].map((change) => this.#notHere(change)).at(-1);
       if (settle) this.#speaker = changes.findLast((change) => change.blank === 'me')?.value ?? speaking(words) ?? this.#speaker;
+      if (settle && closing(words).me) this.#signedOff = openLetter(next);
       if (settle) this.#settle(next, raw, words, reading.count);
       if (settle && elsewhere !== this.#elsewhere) {
         this.#elsewhere = elsewhere;
@@ -286,6 +296,7 @@ export class Session {
       } else if (settle) {
         // Keep what is on screen as the answer, so one bad patch never loses the person's words.
         this.#failures = 0;
+        isChecked = true;
         const letter = openLetter(this.#base);
         const kept = mark(this.#shown, on(this.#last.changes.length || !letter ? this.#last.changes : [{ id: letter, blank: 'about', value: words }]), true);
         this.#settle(kept, raw, words, reading.count);

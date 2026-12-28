@@ -41,16 +41,27 @@ const RESPECT = '(?:sir|madam|ma\'?am|sahab|saab|ji|bhai|didi|uncle|aunty|सर
 const RESPECTFUL = new RegExp(`^${RESPECT}$`, 'i');
 const TO_SOMEONE = new RegExp(`([\\u0900-\\u0963]+)(?:\\s+${RESPECT})?\\s+(?:को|ko)(?=[\\s.,।]|$)`, 'giu');
 const I_AM = /^(?:मैं|मै|main|mai|mein|i'?m|am|is)$/i; // "is" as in "this is"
+/** The real model once took "mere ko ek email likhni hai" for an email to Main. */
+export const isMyself = (name) => /^(?:me|i|main|mai|mein|mujhe|mer[aei]|myself|मैं|मै|मुझे|मेर[ाेी])(?:\s+(?:ko|को))?$/i.test(name.trim());
 const AFTER_OTHERS = /^(?:को|से|का|की|के|ने|ko|se|ka|ki|ke|ne)$/i;
 const SIGN_OFF = /(?:^|[.!?।]\s*)(?:yours?|योर|from|(?:(?:with|warm|best|kind|lovingly|thanks and) )*regards|sincerely|with love|love|aapk[aei]|tumhar[aei]|आपक[ाीे]|तुम्हार[ाीे])[\s,]+(?:[^\s.!?।]+\s*){1,4}[.!।]?$/iu;
 
-const SIGNED = /(?:^|(?<=[.!?।])\s*)(?:[Yy]ours?|(?:(?:[Ww]ith|[Ww]arm|[Bb]est|[Kk]ind|[Ll]ovingly|[Tt]hanks and) )*[Rr]egards|[Ss]incerely|[Ww]ith love|[Ll]ove|[Ff]rom)(?: (?:sincerely|truly|faithfully|lovingly))?[\s,]+((?:[A-Z][^\s.,!?।]*\s*){1,3})(?:[.!।]?$|[.!।]\s+)/;
+const REGARDS = '(?:[Yy]ours?|(?:(?:[Ww]ith|[Ww]arm|[Bb]est|[Kk]ind|[Ll]ovingly|[Pp]lease|[Tt]hanks and) )*[Rr]egards|[Ss]incerely|[Ww]ith love|[Ll]ove|[Ff]rom)(?: (?:sincerely|truly|faithfully|lovingly))?[\\s,]+';
+const MY_NAME = '(?:मेरा नाम|[Mm]era naam|[Mm]y name is)\\s+';
+const CAPITALS = '(?:(?!Thank)[A-Z][^\\s.,!?।]*\\s*){1,3}';
+const THANKS = '(?:(?:है|hai)\\s*)?(?:,?\\s*[Tt]hank(?:s|\\s+you)\\s*)?';
+const SENTENCE = '(?:^|(?<=[.!?।])\\s*)';
+const SIGNED = [
+  `${SENTENCE}${REGARDS}(?:${MY_NAME})?(${CAPITALS})${THANKS}(?:[.!।]?$|[.!।]\\s+)`,
+  `${SENTENCE}${REGARDS}${MY_NAME}([\\u0900-\\u0963]+\\s*?)\\s*${THANKS}(?:[.!।]?$|[.!।]\\s+)`,
+  `${SENTENCE}${MY_NAME}(${CAPITALS})${THANKS}[.!।]?$`, // with no "regards", only as the last thing they say
+].map((pattern) => new RegExp(pattern));
 
 /** "Your Jaju Aryan." closes a letter. It names the writer, and is not something to tell the reader. Saaras writes names with a capital.
  *  Talk may go on after it, theirs or the room's. */
 export function closing(words) {
-  const [end, me] = SIGNED.exec(words.trim()) ?? [];
-  return { said: end ? words.trim().replace(end, ' ').trim() : words.trim(), me: me?.trim() };
+  const [end, me] = SIGNED.map((pattern) => pattern.exec(words.trim())).find(Boolean) ?? [];
+  return { said: end ? words.trim().replace(end, ' ').trim() : words.trim(), me: me && (HINDI.test(me) ? inEnglish(me.trim()) : me.trim()) };
 }
 
 const MAIL = '(?:e-?mail|mail|letter|ईमेल|मेल|लेटर)';
@@ -82,6 +93,7 @@ const inEnglish = (name) => latin(name).replace(/(?<!\S)[a-z]/g, (letter) => let
 const NAMING_ME = [
   /^(?:\S+[,\s]+)?(?:मैं|मै|main|mai|mein)\s+((?:(?!(?:को|से|में|पर|नहीं|सच|झूठ|ko|se|mein|par|nahi|nahin|sach|jhooth?)\s)[^\s.,!?।]+\s+){1,3})(?:बोल|bol)\s+(?:रह|rah)/iu,
   /^(?:\w+[,\s]+)?(?:[Tt]his is|I am|I'm)\s+((?:[A-Z][^\s.,!?]*\s*){1,3})(?:[.,]|speaking|here)/,
+  new RegExp(`^(?:\\S+[,\\s]+)?${MY_NAME}(${CAPITALS})(?:है|hai|and|और|aur|[.,।]|$)`),
 ];
 /** "Main Rahul bol raha hoon, Ravi sir ko email kar do": the real model skips the first half when it comes in the same breath. */
 export function speaking(words) {

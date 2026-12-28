@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { asHeard, closing, latin, soundsSame, speaking } from '../server/names.js';
+import { asHeard, closing, isMyself, latin, soundsSame, speaking } from '../server/names.js';
 
 const heard = (value, words, desk = { papers: {} }) => { const c = asHeard({ id: 'mail1', blank: 'to', value }, { desk, words }); return `${c.blank}=${c.value}`; };
 
@@ -37,10 +37,25 @@ test('a closing names the writer, and an ordinary sentence is not one', () => {
   for (const words of ['Give my regards to Priya', 'Thank you, Ravi sir.', 'Your form is ready.', 'आपका form मिल गया', 'Send it from Monday', 'I have your Aadhaar']) assert.deepEqual(closing(words), { said: words, me: undefined });
 });
 
+test('a closing that says "my name is" names the writer too', () => {
+  for (const words of ['Please regards, मेरा नाम Aryaman, thank you.', 'Regards, my name is Aryaman. Thank you.', 'regards मेरा नाम आर्यमन है।', 'मेरा नाम Aryaman है।', 'mera naam Aryaman', 'My name is Aryaman, thanks.']) {
+    assert.equal(closing(words).me, 'Aryaman', words);
+    assert.match(closing(words).said, /^(?:Thank you\.)?$/, words);
+  }
+  assert.deepEqual(closing('Card discount है क्या? Regards, Aryaman Thank you.'), { said: 'Card discount है क्या?', me: 'Aryaman' });
+  for (const words of ['मेरा नाम list में नहीं है', 'मेरा नाम गलत लिखा है।', 'My name is spelled wrong.', 'mera naam nahi aaya', 'My name is Aryaman and I am in class 9.']) assert.deepEqual(closing(words), { said: words, me: undefined }, words);
+});
+
+test('"me" is nobody to write to', () => {
+  for (const name of ['Main', 'main', 'me', 'Mujhe', 'मेरे को', 'मैं', 'Myself']) assert.equal(isMyself(name), true, name);
+  for (const name of ['Rahul', 'Meena ji', 'Mera Kapoor', 'Mehul']) assert.equal(isMyself(name), false, name);
+});
+
 test('who is speaking is heard in the same breath as the email', () => {
   assert.equal(speaking('main Rahul bol raha hoon, Ravi sir ko email kar do'), 'Rahul');
   assert.equal(speaking('हेलो, मैं राहुल शर्मा बोल रही हूँ। रवि सर को email कर दो'), 'Rahul Sharma');
   assert.equal(speaking('This is Rahul, email Ravi sir that I am late'), 'Rahul');
   assert.equal(speaking('Hi, I am Rahul. Email Ravi sir'), 'Rahul');
+  assert.equal(speaking('हेलो, मेरा नाम Rahul Sharma है और Ravi sir को email करो'), 'Rahul Sharma');
   for (const words of ['main sach bol raha hoon', 'मैं झूठ नहीं बोल रहा हूँ', 'main Ravi ko bol raha hoon ki aa jao', 'main Hindi mein bol raha hoon', 'Ravi sir ko email karo ki main Rahul bol raha hoon', 'I am late.', 'This is urgent, email Ravi', 'main kal nahi aaunga']) assert.equal(speaking(words), undefined, words);
 });

@@ -3,7 +3,7 @@ import { isTicked } from '../public/ink.js';
 import { closing, plain, sound, soundsSame } from './names.js';
 
 const BLANKS = {
-  mail: ['to', 'address', 'about', 'attach', 'language', 'me'],
+  mail: ['to', 'address', 'about', 'subject', 'attach', 'language', 'me'], // `withSubject` makes the subject part of the message
   event: ['what', 'when', 'time', 'place'],
   note: ['title', 'as'], // and numbered lines
 };
@@ -165,11 +165,26 @@ const openMails = (base) => Object.entries(base.papers).filter(([, paper]) => pa
 /** The email whose message is being said. */
 export const openLetter = (base) => openMails(base).findLast(([, { blanks }]) => blanks.about)?.[0];
 
+const SUBJECT = /(?:subject|सब्जेक्ट|विषय)\s+(?:(?:है|hai|is|रखो|rakho|लिखो|likho)\s+)?(?:(?:ki|कि|की|that)\s+)?(.+?)\s+(?:(?:और|aur|and)\s+)?(?:(?:उसके|उसमें|uske|usme|the)\s+)?(?:(?:अंदर|andar)\s+)?(?:content|body|message|कंटेंट|बॉडी|मैसेज)\s+(?:(?:में|mein|me)\s+)?(?:लिख|likh|है|hai|is\s)/iu;
+/** "Subject hai ki phone lena hai to paise bhej de aur content likho ki..." is part of what they want said. The real model writes the
+ *  subject on a line we never asked for, and now and then only the start of it. */
+function withSubject(changes, words) {
+  const heard = SUBJECT.exec(words)?.[1];
+  const last = (id, blank) => changes.findLast((c) => c.id === id && c.blank === blank)?.value ?? '';
+  const has = (text, part) => plain(text).includes(plain(part));
+  return changes.map((change) => {
+    if (!['about', 'subject'].includes(change.blank)) return change;
+    const [subject, about] = [heard ?? last(change.id, 'subject'), last(change.id, 'about')];
+    return { ...change, blank: 'about', value: has(about, subject) ? about : has(subject, about) ? subject : `${subject}. ${about}` };
+  });
+}
+
 /** A pause does not end an email: what comes next goes on with it, until they name someone else or ask for another one.
  *  The real model often begins a new email there, takes a meeting in the message for a calendar entry, or writes only the newest
  *  words as the message. So code decides, and adds their own words to what the message already says. The letter sorts out corrections. */
 export function goOn(base, changes, words) {
   const { said, me } = closing(words);
+  changes = withSubject(changes, words);
   if (openLetter(base)) changes = changes.filter((change) => change.blank !== 'to' || (!asksReader(words) && isAddressed(words, change.value)));
   const open = openMails(base);
   const isFor = ({ blanks, hand }, name) => !name || (blanks.to ? isPart(blanks.to.value, name) || isPart(name, blanks.to.value) : !hand.includes('to'));
@@ -200,10 +215,11 @@ export function goOn(base, changes, words) {
   });
 }
 
-/** The email a sentence was said into when the reading made nothing of it. With a form on the desk it may have been for that. */
-export function skipped(base, changes, words) {
+/** The email a sentence was said into when the reading made nothing of it. With a form on the desk it may have been for that.
+ *  Once the email is signed, also when the reading took it for more of the message: talk in the room often comes then. */
+export function skipped(base, changes, words, isSigned) {
   const letter = openLetter(base);
-  const isKnown = ({ id, blank, value }) => id === letter && ((blank === 'me' && closing(words).me) || plain(base.papers[id].blanks[blank]?.value ?? '') === plain(value ?? ''));
+  const isKnown = ({ id, blank, value }) => id === letter && ((blank === 'me' && closing(words).me) || (blank === 'about' && isSigned) || plain(base.papers[id].blanks[blank]?.value ?? '') === plain(value ?? ''));
   return !base.papers.form && closing(words).said && changes.every(isKnown) ? letter : undefined;
 }
 

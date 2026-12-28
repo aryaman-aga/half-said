@@ -754,6 +754,53 @@ test('a sentence the reading makes nothing of is kept in the email, unless it wa
   assert.equal(await say('Laptop mere paas hai.'), 'main kal nahi aaunga. Baaki sab theek hai. Laptop mere paas hai.');
 });
 
+test('what they say as the subject is kept in the email', async (t) => {
+  const { value } = await saysInTurn(t, [['Rahul ko email karo, subject hai ki phone lena hai to paise bhej de aur content likho ki iPhone 17 lena hai.', 'mail1.to=Rahul\nmail1.about=iPhone 17 lena hai\nmail1.subject=phone lena hai to paise bhej de']]);
+  assert.equal(value('mail1', 'about'), 'phone lena hai to paise bhej de. iPhone 17 lena hai');
+  assert.equal(value('mail1', 'subject'), undefined);
+});
+
+test('a subject the reading cut short is taken from their own words', async (t) => {
+  const words = 'राहुल को लिखनी है मुझे email और मेरे email का subject है कि मुझे एक phone order करना है तो उसके लिए मुझे पैसे भेज दे और उसके अंदर content लिखो कि मुझे iPhone 17 order करना है।';
+  for (const subject of ['\nmail1.subject=मुझे एक phone order करना', '']) {
+    const { value } = await saysInTurn(t, [[words, `mail1.to=Rahul\nmail1.about=मुझे iPhone 17 order करना है${subject}`]]);
+    assert.equal(value('mail1', 'about'), 'मुझे एक phone order करना है तो उसके लिए मुझे पैसे भेज दे. मुझे iPhone 17 order करना है');
+  }
+});
+
+test('a subject nobody said is left out', async (t) => {
+  const { value } = await saysInTurn(t, [['Rahul ko email karo ki iPhone 17 lena hai.', 'mail1.to=Rahul\nmail1.about=iPhone 17 lena hai\nmail1.subject=Birthday party']]);
+  assert.equal(value('mail1', 'about'), 'iPhone 17 lena hai');
+});
+
+test('"mere ko" is nobody to write to', async (t) => {
+  const { papers } = await saysInTurn(t, [['haan mere ko ek email likhni hai.', 'mail1.to=Main']]);
+  assert.equal(papers().mail1?.blanks.to, undefined);
+});
+
+test('once an email is signed, talk in the room stays out even when the reading takes it for the message', async (t) => {
+  const { fake, value, session, sent, until } = await saysInTurn(t, [
+    ['Ravi sir ko email karo ki main kal nahi aaunga.', 'mail1.to=Ravi sir\nmail1.about=main kal nahi aaunga'],
+    ['Regards, Aryaman.', 'none'],
+  ]);
+  assert.equal(value('mail1', 'me'), 'Aryaman');
+  const say = async (words) => { session.say(words); await until(() => sent.some((m) => m.type === 'words' && m.said === words), words); };
+  fake.noul = () => 0.8;
+  fake.read = (prompt) => `mail2.to=Ravi sir\nmail2.about=${newWords(prompt)}`;
+  session.typing('Chai ban gayi');
+  await wait(60);
+  await say('Chai ban gayi kya.');
+  assert.equal(value('mail1', 'about'), 'main kal nahi aaunga');
+  assert.equal(sent.some((m) => m.type === 'desk' && /Chai/.test(JSON.stringify(m))), false); // not for a moment either
+  fake.noul = () => 0.7;
+  await say('Parso bhi nahi aaunga.');
+  assert.equal(value('mail1', 'about'), 'main kal nahi aaunga. Parso bhi nahi aaunga.');
+  fake.noul = () => 0.9;
+  fake.read = () => 'mail1.to=Priya madam';
+  await say('Nahi, Priya madam ko bhejna.'); // about the email, whatever Clef thinks
+  assert.equal(value('mail1', 'to'), 'Priya madam');
+});
+
 test('a number is nobody to write to', async (t) => {
   const { papers } = await saysInTurn(t, [['attaees ka kaam dekhna hai.', 'mail1.to=28']]);
   assert.deepEqual(papers(), {});
