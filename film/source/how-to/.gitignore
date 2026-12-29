@@ -1,0 +1,11 @@
+scene-*/f/
+scene-*/filled.pdf
+scene-*/end.png
+v*/*.raw
+v*/*.cut
+parts/
+parts.txt
+lang/
+mix*.wav
+sound*.wav
+cut*.json

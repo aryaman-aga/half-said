@@ -1,0 +1,7 @@
+app/
+parts/
+parts.txt
+mix.wav
+sound.wav
+boxes.json
+__pycache__/
