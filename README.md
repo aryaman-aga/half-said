@@ -49,11 +49,13 @@ Checked on the real models. Most of these were typed, not spoken.
 | Everyday sentences, written the way the microphone writes them | 41 of 43 right |
 | Corrections in the middle of a sentence, nine Indian languages | 18 of 18 |
 | Form and email to the right person, nine languages, spoken by an AI voice | 7 of 9, both misses were misheard names |
+| Blanks named on five public forms (school, KYC, Aadhaar, hospital, caste certificate), made to look like phone photos | 232 to 237 of 237, over several runs |
+| Ticks said and corrected, nine sentences three times each, typed | 27 of 27 |
 | Letters read: sender, what it asks, last day | 4 of 4, all invented and cleanly printed |
 | Letters with blanks, 54 new sentences, typed | 36 right at once. In 13, a blank was left to ask about or a name to check. 5 were wrong, and the cause of 3 was then fixed |
 | First words of the email on screen | 3.1 s before the sentence ended, in one timed run |
 
-**Not tried yet:** photos of real forms and real letters, and the nine newer languages with a native speaker.
+**Not tried yet:** phone photos of real paper forms and letters, and the nine newer languages with a native speaker.
 
 **Still goes wrong at times:** rare names are misheard, so every name must be confirmed. A tick can land on the wrong square, so those must be confirmed too. "Bring the projector", taken back later with "no need for it", can leave both sentences in the email.
 

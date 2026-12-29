@@ -73,7 +73,7 @@ export function drawAnswers(context, blanks, answers) {
   context.textBaseline = 'middle';
   const font = (size) => `${size}px ${HAND}`;
   const measure = (text, size) => { context.font = font(size); return context.measureText(text).width; };
-  for (const { n, x, y, w, h, type, cells } of blanks) {
+  for (const { n, x, y, w, h, type, cells, at } of blanks) {
     const { value, stage = 'ink' } = answers[n] ?? {};
     if (!value) continue;
     context.fillStyle = context.strokeStyle = COLOURS[stage];
@@ -91,8 +91,9 @@ export function drawAnswers(context, blanks, answers) {
     const letters = type === 'comb' && combLetters(value, cells);
     if (letters) {
       context.textAlign = 'center';
-      context.font = font(Math.round(Math.min(h * 0.75, (w / cells) * 1.1)));
-      letters.forEach((letter, i) => context.fillText(letter, x + (w / cells) * (i + 0.5), y + h * 0.54));
+      const wide = at ? x + w - at.at(-1) : w / cells; // the squares of a date have gaps between them
+      context.font = font(Math.round(Math.min(h * 0.75, wide * 1.1)));
+      letters.forEach((letter, i) => context.fillText(letter, (at?.[i] ?? x + wide * i) + wide / 2, y + h * 0.54));
       continue;
     }
     context.textAlign = 'left';

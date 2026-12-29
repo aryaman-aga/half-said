@@ -1,6 +1,6 @@
 // The paper form: from a photo, to numbered blanks, to a filled page.
 import { desk, download, isLocked, isTyped, kept, make, refresh, saveDetails, stageOf, stamp, tell, type, unstamp, valueOf } from './desk.js';
-import { findBlanks } from './blanks.js';
+import { cutOf, findBlanks } from './blanks.js';
 import { mayRemember, merged, ownBlanks } from './details.js';
 import { onePagePdf } from './handover.js';
 import { drawAnswers, isPrivate, isTicked, wrongLength } from './ink.js';
@@ -96,7 +96,13 @@ async function flatten() {
   await settle();
   blanks = findBlanks(greyOf(page), page.width, page.height);
   state = blanks.length ? 'reading' : 'failed';
-  if (blanks.length) tell({ type: 'form', language: $('#language :checked').value, plain: jpegOf(page), marked: jpegOf(numbered(page, blanks)), blanks: blanks.map(({ n, type: shape, cells }) => ({ n, type: shape, cells })) });
+  if (blanks.length) {
+    const cut = cutOf(blanks);
+    tell({
+      type: 'form', language: $('#language :checked').value, marked: numbered(page, blanks, cut).map((half) => jpegOf(half)),
+      blanks: blanks.map(({ n, type: shape, cells, row, y, h }) => ({ n, type: shape, cells, row, part: y + h / 2 > cut ? 1 : 0 })),
+    });
+  }
   refresh();
 }
 
@@ -307,6 +313,7 @@ function paintBlanks() {
     if (!spot) {
       spot = make('button', { type: 'button', className: 'blank', onclick: () => edit(blank.n) }, make('span'));
       spot.dataset.n = blank.n;
+      spot.classList.toggle('is-tall', blank.h > page.width * 0.06);
       for (const [side, value, whole] of [['left', blank.x, page.width], ['top', blank.y, page.height], ['width', blank.w, page.width], ['height', blank.h, page.height]]) spot.style[side] = `${(value / whole) * 100}%`;
       box.append(spot);
     }

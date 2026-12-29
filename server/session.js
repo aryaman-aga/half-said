@@ -1,7 +1,7 @@
 // One visitor: hears words, decides when to read them, and keeps the desk. Start here.
 import { PHONE } from '../public/ink.js';
 import { BLANKS, LETTERS, needed } from '../public/letters.js';
-import { apply, CALENDAR, dayOf, emptyDesk, goOn, isStillSaid, leftOut, MAIL_WORD, mark, openLetter, skipped, parseLine, setForm, steady } from './desk.js';
+import { apply, CALENDAR, dayOf, emptyDesk, goOn, isStillSaid, leftOut, MAIL_WORD, mark, openLetter, skipped, parseLine, setForm, squaresOf, steady, ticksIn } from './desk.js';
 import { asksForMail, isNoise, isOnlyRelation, isParent, isUnspoken, namesBlank, namesId, saysNo, withoutQuestion } from './answers.js';
 import { asHeard, closing, isMyself, isPronoun, latin, plain, speaking, withoutAsking } from './names.js';
 import { fillPrompt, parseFill } from './fill.js';
@@ -31,7 +31,7 @@ const NAMING_MS = 45_000;
 const HIDDEN = /^note/; // lists and notes: the real 105B mixes them up and loses lines, see CLAUDE.md
 const NOT_HERE = { email: { event: 'Dates', attach: 'Forms' }, date: { mail: 'Emails' } }; // what each page leaves to the others
 const REMEMBERED = 4000; // characters of earlier talk kept as background
-const DOUBT = 0.6;
+const DOUBT = 0.5; // on four real forms this caught 132 of 135 wrong names, and doubted 6 of 144 right ones
 const FULL_NUMBER = 10; // digits. Nothing longer is likely to follow
 const YEAR = /^(?:19|20)\d\d$/;
 const BUSY_TRIES = 5; // when Sarvam says there are too many requests
@@ -548,7 +548,7 @@ export class Session {
       seen = end + 1;
       if (!change || HIDDEN.test(change.id ?? change.drop)) return;
       if (change.blank === 'when') change.value = dayOf(change.value, this.#day.today) ?? '';
-      onChange(change);
+      for (const each of ticksIn(this.#base.papers.form, change)) onChange(each);
     };
     for await (const piece of this.sarvam.write(messages, { maxTokens: 3000 }, AbortSignal.any([signal, this.#gone.signal, AbortSignal.timeout(this.times.read)]))) {
       text += piece;
@@ -738,7 +738,7 @@ export class Session {
   /** Takes the form off the desk, with every answer meant for it. */
   clearForm() {
     this.#forms++; // one still being read is ignored
-    if (this.#base.papers.form) this.#unplaced = ''; // the next form may be for someone else
+    if (this.#base.papers.form) this.#unplaced = this.#before = this.#justSaid = ''; // the next form may be for someone else
     this.#asking.done.clear();
     this.#asking.text = '';
     this.#firstAt.delete('form');
@@ -757,16 +757,22 @@ export class Session {
     this.#later('read', 0, () => this.#consider(true));
   }
 
-  async form({ plain, marked, blanks, language = this.#day.language }) {
+  /** `marked` holds one picture of the numbered page, or two when it is crowded. Each blank says which `part` it is on. */
+  async form({ marked, blanks, language = this.#day.language }) {
     this.clearForm();
     const run = this.#forms;
     const isStale = () => run !== this.#forms || this.#gone.signal.aborted;
     const within = (ms) => AbortSignal.any([this.#gone.signal, AbortSignal.timeout(ms)]);
     this.send({ type: 'form', state: 'reading' });
     try {
-      // Without the print, Gemma can still read the picture, only less well in Indian languages.
-      const text = await this.sarvam.parse(Buffer.from(plain.split(',')[1], 'base64'), within(PRINT_MS)).catch(() => '');
-      const fields = parseNames(await this.sarvam.see(namingPrompt({ text: text.slice(0, 12_000), blanks, image: marked, language, isFormal: this.tone.asksFormal }), within(NAMING_MS)), blanks).map(withRules);
+      const names = await Promise.all(marked.map(async (image, part) => {
+        const here = blanks.filter((b) => (b.part ?? 0) === part);
+        if (!here.length) return '';
+        // The print comes with the numbers in it, each beside its words. Without it, Gemma can still read the picture, only less well.
+        const text = await this.sarvam.parse(Buffer.from(image.split(',')[1], 'base64'), within(PRINT_MS)).catch(() => '');
+        return this.sarvam.see(namingPrompt({ text: text.slice(0, 12_000), blanks: here, image, language, isFormal: this.tone.asksFormal }), within(NAMING_MS));
+      }));
+      const fields = parseNames(names.join('\n'), blanks).map(withRules);
       if (isStale()) return;
       if (!fields.some((f) => f.label)) throw new Error('nothing was named');
       this.#base = setForm(this.#base, fields);
@@ -774,7 +780,7 @@ export class Session {
       this.send({ type: 'form', state: 'ready' });
       this.#catchUp();
       this.#readAgain(); // words not yet settled now have somewhere to go
-      const sure = await this.sarvam.decide('A paper form. Every place to fill has a red number.', doubts(fields), [marked], within(NAMING_MS)).catch(() => ({}));
+      const sure = await this.sarvam.decide('A paper form. Every place to fill has a red number.', doubts(fields), marked, within(NAMING_MS)).catch(() => ({}));
       if (isStale() || !Object.values(sure).some((p) => p < DOUBT)) return;
       this.#touch('form', (paper) => { for (const f of paper.fields) if (sure[`b${f.n}`] < DOUBT) f.doubt = true; });
     } catch (error) {
@@ -812,7 +818,7 @@ export class Session {
     if (!(this.#ear || this.#isTypedLetter) || this.#partial || (!this.#template && (!form || form.locked || !Object.keys(form.blanks).length))) return;
     const isHanging = digitsIn(this.#carry).length >= 3 && this.#finalAt + this.times.carry - Date.now();
     if (isHanging > 0) return this.#later('ask', isHanging, () => this.#ask()); // they may be reading out the rest of a number
-    const field = this.#template ? this.#nextBlank() : form.fields.find((f) => f.ask && f.kind !== 'id' && !form.blanks[f.n] && !form.hand.includes(String(f.n)) && !this.#asking.done.has(f.n));
+    const field = this.#template ? this.#nextBlank() : form.fields.find((f) => f.ask && f.kind !== 'id' && squaresOf(form.fields, f).every(({ n }) => !form.blanks[n] && !form.hand.includes(String(n)) && !this.#asking.done.has(n)));
     if (!field) return;
     this.#asking.done.add(field.n);
     Object.assign(this.#asking, { text: field.ask, field });

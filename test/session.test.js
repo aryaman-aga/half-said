@@ -30,7 +30,8 @@ async function setup(t, options = {}, more = {}, page) {
   const reads = () => fake.requests.filter((r) => r.kind === 'read');
   return { fake, session, sent, papers, value, until, reads };
 }
-const FORM = { plain: 'data:image/jpeg;base64,AAAA', marked: 'data:image/jpeg;base64,BBBB', blanks: [{ n: 1, type: 'box' }, { n: 2, type: 'box' }, { n: 3, type: 'line' }] };
+const PHOTO = 'data:image/jpeg;base64,AAAA';
+const FORM = { marked: ['data:image/jpeg;base64,BBBB'], blanks: [{ n: 1, type: 'box' }, { n: 2, type: 'box' }, { n: 3, type: 'line' }] };
 const names = () => '1 | Name of student | name | Latin | yes | What is the name?\n2 | Class | text | Latin | no | Which class?\n3 | Signature | sign | Latin | no | -';
 
 test('a paper appears while the person is still talking', async (t) => {
@@ -179,6 +180,21 @@ test('the form still gets names when the print cannot be read', async (t) => {
   await until(() => papers().form?.fields.length === 3);
 });
 
+test('a crowded form comes as two pictures, each read and named on its own', async (t) => {
+  const label = (n) => ({ 1: 'Name of student', 2: 'Class', 3: 'Signature' })[n];
+  const { fake, session, papers, until } = await setup(t, { names: (p) => [...p.matchAll(/^(\d+): /gm)].map(([, n]) => `${n} | ${label(n)} | text | Latin | no | -`).join('\n') });
+  session.form({ marked: ['data:image/jpeg;base64,AAAA', 'data:image/jpeg;base64,BBBB'], blanks: [{ n: 1, type: 'box' }, { n: 2, type: 'box' }, { n: 3, type: 'line', part: 1 }].map((b) => ({ ...b, row: 1 })) });
+  await until(() => papers().form?.fields.length === 3);
+  assert.deepEqual(papers().form.fields.map((f) => f.label), ['Name of student', 'Class', 'Signature']);
+  const asked = fake.requests.filter((r) => r.kind === 'names').map((r) => r.body.messages[1].content);
+  assert.deepEqual(asked.map(([words, { image_url: { url } }]) => [url.at(-1), [...words.text.matchAll(/^(\d+): /gm)].map(([, n]) => n).join()]).sort(), [['A', '1,2'], ['B', '3']]);
+  assert.match(asked.find(([, { image_url: { url } }]) => url.endsWith('A'))[0].text, /SIDE BY SIDE[^\n]*\n1, 2\n/);
+  assert.doesNotMatch(asked.find(([, { image_url: { url } }]) => url.endsWith('B'))[0].text, /SIDE BY SIDE/, 'one blank is beside nothing');
+  assert.equal(fake.requests.filter((r) => r.path.endsWith('/job/parse')).length, 2);
+  await until(() => fake.requests.some((r) => r.kind === 'judge'));
+  assert.equal(fake.requests.find((r) => r.kind === 'judge').body.images.length, 2);
+});
+
 test('names Clef doubts are flagged', async (t) => {
   const { session, papers, until } = await setup(t, { names, noul: (id) => (id === 'b2' ? 0.2 : 0.9) });
   session.form(FORM);
@@ -279,6 +295,21 @@ test('after a quiet moment it asks for the next empty blank, once, and reads the
   assert.ok(reads().some((r) => /QUESTION JUST ASKED:\nWhich class\?/.test(r.prompt)));
   await wait(120);
   assert.equal(sent.filter((m) => m.type === 'ask').length, 1);
+});
+
+test('a question with several squares is answered by name, and not asked again for its other squares', async (t) => {
+  const { fake, session, sent, papers, until } = await setup(t, { names: () => '1 | Name of student | name | Latin | yes | What is the name?\n2 | Gender: Male | tick | Latin | no | Boy or girl?\n3 | Gender: Female | tick | Latin | no | Boy or girl?',
+    read: () => 'Name of student [form.1]=Asha\nGender [form.2]=Female' });
+  await session.stop();
+  session.talk({ today: '2026-12-24', language: 'hi-IN' });
+  await until(() => fake.listeners.length === 1);
+  session.form({ ...FORM, blanks: [{ n: 1, type: 'box' }, { n: 2, type: 'tick' }, { n: 3, type: 'tick' }] });
+  await until(() => papers().form);
+  fake.final('Asha, ladki hai');
+  await until(() => papers().form.blanks[3]?.stage === 'ink');
+  assert.equal(papers().form.blanks[2], undefined);
+  await wait(200);
+  assert.deepEqual(sent.filter((m) => m.type === 'ask'), []);
 });
 
 test('a blank named by hand still gets its safety rules from its name', async (t) => {
@@ -508,7 +539,7 @@ test('when Sarvam says it is too busy, the words wait instead of being lost', as
 });
 
 test('a second form starts empty, instead of getting what was said for the first', async (t) => {
-  const { session, value, papers, until } = await setup(t, { names });
+  const { session, value, papers, until, reads } = await setup(t, { names });
   session.form(FORM);
   await until(() => papers().form);
   session.say('Aarav Sharma class six.');
@@ -520,6 +551,9 @@ test('a second form starts empty, instead of getting what was said for the first
   await until(() => value('form', '1') === 'Rohan Verma');
   await wait(60);
   assert.equal(value('form', '2'), undefined);
+  session.say('class five.');
+  await until(() => value('form', '2') === '5');
+  assert.ok(reads().slice(-2).every((r) => !/Aarav/.test(r.prompt)), 'nor sees it as background: the real model put the birth date of one person on the form of the next');
 });
 
 test('a day the model only names reaches the calendar as a date', async (t) => {
@@ -907,7 +941,7 @@ test('a correction of the name keeps what else was corrected', async (t) => {
 const LETTER = 'Tarang Health Cover\n21 December 2026\nClaim no. THC/26/40817\nPlease send them by 8 January 2027.\nclaims@taranghealth.example';
 const answerLetter = async (t, options = {}) => {
   const all = await setup(t, { text: LETTER, ...options }, {}, 'reply');
-  await all.session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2026-12-28' });
+  await all.session.letter({ photo: PHOTO, language: 'hi-IN', today: '2026-12-28' });
   return all;
 };
 
@@ -937,7 +971,7 @@ test('everything said on the reply page is the answer, and it is written while t
 
 test('an answer said before the letter was read is kept', async (t) => {
   const { session, value, until } = await setup(t, { text: LETTER, delay: { letter: 60 } }, {}, 'reply');
-  const reading = session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2026-12-28' });
+  const reading = session.letter({ photo: PHOTO, language: 'hi-IN', today: '2026-12-28' });
   session.say('Papers kal bhej dungi.');
   await until(() => value('mail1', 'about') === 'Papers kal bhej dungi.');
   await reading;
@@ -950,7 +984,7 @@ test('with no letter to answer, the reply page writes an email like the email pa
   assert.equal(value('mail1', 'to'), 'Doctor Sharma');
   assert.equal(value('mail1', 'about'), 'reports 30 January tak bhej dein');
   const before = reads().length;
-  session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2026-12-28' });
+  session.letter({ photo: PHOTO, language: 'hi-IN', today: '2026-12-28' });
   session.say('Papers bhi kal bhej dungi.');
   await until(() => value('mail1', 'about')?.endsWith('Papers bhi kal bhej dungi.'));
   assert.equal(reads().length, before, 'from the photo on, everything said is the answer');
@@ -958,14 +992,14 @@ test('with no letter to answer, the reply page writes an email like the email pa
 
 test('after a letter that could not be read, the reply page writes an email', async (t) => {
   const { session, value, until } = await setup(t, { text: LETTER, fail: { letter: 503 }, read: () => 'mail1.to=Ravi sir\nmail1.about=main late hoon' }, {}, 'reply');
-  await session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2026-12-28' });
+  await session.letter({ photo: PHOTO, language: 'hi-IN', today: '2026-12-28' });
   session.say('Ravi sir ko email karo ki main late hoon.');
   await until(() => value('mail1', 'to') === 'Ravi sir');
 });
 
 test('a last day that has gone by, or that the print does not have, makes no date', async (t) => {
   const late = await setup(t, { text: LETTER }, {}, 'reply');
-  await late.session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2027-02-01' });
+  await late.session.letter({ photo: PHOTO, language: 'hi-IN', today: '2027-02-01' });
   assert.equal(late.papers().event1, undefined);
   const { papers } = await answerLetter(t, { text: 'Tarang Health Cover' });
   assert.equal(papers().event1, undefined);
@@ -1009,7 +1043,7 @@ test('a number is nobody to write to', async (t) => {
   assert.deepEqual(papers(), {});
 });
 
-const PHONES = { plain: FORM.plain, marked: FORM.marked, blanks: [1, 2, 3, 4].map((n) => ({ n, type: 'box' })) };
+const PHONES = { marked: FORM.marked, blanks: [1, 2, 3, 4].map((n) => ({ n, type: 'box' })) };
 const phones = () => "1 | Name of student | name | Latin | yes | What is the name?\n2 | Father's name | name | Latin | no | தந்தையின் பெயர் என்ன?\n3 | Emergency phone | number | Latin | no | அவசர தொலைபேசி எண் என்ன?\n4 | Aadhaar number | id | Latin | no | -";
 /** A voice talk with a form on the desk, up to the first question the app asks aloud. */
 async function asked(t, { typed = [], read }) {
@@ -1122,12 +1156,12 @@ test('a calendar entry can be cancelled when it is the only thing there', async 
 test('when Sarvam is down or out of credit, the photo is not blamed', async (t) => {
   for (const status of [402, 503]) {
     const { session, sent } = await setup(t, { fail: { letter: status, names: status, parse: status } }, {}, 'reply');
-    await session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2026-12-28' });
+    await session.letter({ photo: PHOTO, language: 'hi-IN', today: '2026-12-28' });
     await session.form(FORM);
     assert.deepEqual(sent.filter((m) => m.state === 'failed').map((m) => [m.type, m.isDown]), [['letter', true], ['form', true]]);
   }
   const { session, sent } = await setup(t, { letter: () => '???' }, {}, 'reply');
-  await session.letter({ photo: FORM.plain, language: 'hi-IN', today: '2026-12-28' });
+  await session.letter({ photo: PHOTO, language: 'hi-IN', today: '2026-12-28' });
   assert.equal(sent.findLast((m) => m.type === 'letter').isDown, false);
 });
 

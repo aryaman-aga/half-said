@@ -11,7 +11,7 @@ import { startFake } from './fake-sarvam.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const JPEG = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]).toString('base64')}`;
-const FORM = { type: 'form', plain: JPEG, marked: JPEG, blanks: [{ n: 1, type: 'box' }] };
+const FORM = { type: 'form', marked: [JPEG], blanks: [{ n: 1, type: 'box' }] };
 const TALK = { type: 'talk', today: '2026-12-24', language: 'hi-IN' };
 
 async function setup(t, limits, options) {
@@ -177,7 +177,7 @@ test('nonsense and oversized claims do not bring the server down', async (t) => 
   ws.send('not json');
   for (const m of [null, 5, {}, { type: 'say' }, { type: 'typing', text: 7 }, { type: 'hand', id: '__proto__', blank: 'x' }, { type: 'hand', id: 'mail1', blank: {} }, { type: 'lock', id: 'constructor', on: true },
     { type: 'talk', today: 'yesterday; drop', language: 'hi-IN' }, { type: 'talk', today: '2026-12-24', language: '../..' }, { type: 'talk', today: '2026-12-24', language: 'constructor' },
-    { type: 'form' }, { ...FORM, plain: 'https://evil.example/x.jpg' }, { ...FORM, plain: 'data:image/jpeg;base64,AAAA' }, { ...FORM, blanks: [] }, { ...FORM, blanks: [{ n: 'x', type: 'box' }] }, { ...FORM, blanks: Array(500).fill({ n: 1, type: 'box' }) },
+    { type: 'form' }, { ...FORM, marked: JPEG }, { ...FORM, marked: [] }, { ...FORM, marked: [JPEG, JPEG, JPEG] }, { ...FORM, marked: [JPEG, 'https://evil.example/x.jpg'] }, { ...FORM, marked: ['data:image/jpeg;base64,AAAA'] }, { ...FORM, blanks: [] }, { ...FORM, blanks: [{ n: 'x', type: 'box' }] }, { ...FORM, blanks: Array(500).fill({ n: 1, type: 'box' }) },
     { type: 'field', n: 1, label: {} }]) tell(m);
   await wait(50);
   assert.equal(fake.requests.length, 0);

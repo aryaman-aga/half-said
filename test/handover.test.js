@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calendarFile, calendarLink, gmailLink, mailLink, noteText, onePagePdf, splitDraft, whatsAppLink, withGaps, withNames, withSignOff } from '../public/handover.js';
-import { combLetters, fit, isTicked } from '../public/ink.js';
+import { combLetters, drawAnswers, fit, isTicked } from '../public/ink.js';
 
 test('the mail link carries the address, subject and body whole, in any script', () => {
   const link = mailLink({ to: 'priya+school@example.com', subject: 'Fees & form?', body: 'नमस्ते,\nSee you = soon' });
@@ -96,6 +96,14 @@ test('letters go one to a square, and an answer too long for the squares is neve
   assert.deepEqual(combLetters('ASHA RAO', 12), [...'ASHA RAO']);
   assert.equal(combLetters('98765432101', 10), null);
   assert.equal(combLetters('रवि', 5).length, 2, 'a Hindi letter keeps its vowel sign');
+});
+
+test('a date goes into its squares, also when there are gaps between them', () => {
+  const put = [];
+  const context = { save() {}, restore() {}, measureText: () => ({ width: 5 }), fillText: (letter, x) => put.push([letter, x]) };
+  const at = [100, 120, 160, 180, 220, 240, 260, 280]; // DD - MM - YYYY
+  drawAnswers(context, [{ n: 1, x: 100, y: 0, w: 200, h: 20, type: 'comb', cells: 8, at }], { 1: { value: '5 March 1998' } });
+  assert.deepEqual(put, [...'05031998'].map((digit, i) => [digit, at[i] + 10]));
 });
 
 test('a tick is anything but a no', () => {

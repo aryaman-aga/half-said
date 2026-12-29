@@ -174,11 +174,11 @@ export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUN
         case 'typing': return session.talking && isText(m.text) ? session.typing(m.text) : undefined;
         case 'say': return session.talking && isText(m.text) ? session.say(m.text) : undefined;
         case 'form': {
-          if (!isPhoto(m.plain) || !isPhoto(m.marked) || !isBlanks(m.blanks)) return;
+          if (!Array.isArray(m.marked) || ![1, 2].includes(m.marked.length) || !m.marked.every(isPhoto) || !isBlanks(m.blanks)) return;
           const message = refusal('form', visitor);
           if (message) return send({ type: 'refused', what: 'form', message });
           tally('forms', 1);
-          return void session.form({ language: isLanguage(m.language) ? m.language : undefined, plain: m.plain, marked: m.marked, blanks: m.blanks.map(({ n, type, cells }) => ({ n, type, cells: isNumber(cells) ? cells : 0 })) });
+          return void session.form({ language: isLanguage(m.language) ? m.language : undefined, marked: m.marked, blanks: m.blanks.map(({ n, type, cells, row, part }) => ({ n, type, cells: isNumber(cells) ? cells : 0, row: isNumber(row) ? row : 0, part: m.marked[1] && part === 1 ? 1 : 0 })) });
         }
         case 'letter': {
           if (!isPhoto(m.photo) || !isDay(m.today) || !isLanguage(m.language)) return;

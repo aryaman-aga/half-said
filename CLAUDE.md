@@ -34,12 +34,12 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Microphone, seventh time (28 Dec, 16:49, laptop, recorded by the user) | the spoken subject was replaced, "I am on this side" and rough grammar stayed in the letter, and the email was not in the account. All fixed. The same words replayed on real 105B with the final code: 2 of 2 right. Live since 17:50. The user then spoke a new email there at 17:51: right person, address and corrected subject, though "Name" showed as a person for a moment. The "Saved" note covered the spoken words, and now shows on the account button |
 | Five people at once (28 Dec) | built. On real 105B, five typed talkers for 36 s: all five emails whole and to the right person, updates at most 5.2 s apart, the last letter 0.4 to 2.8 s after the end, 46 requests, none refused. **Not tried:** five real microphones |
 | Everyday sentences as the microphone writes them (28 Dec) | 41 of 43 right on real 105B, 19 of 32 before the fixes |
-| Tested with a real form | **no** |
+| Tested with a real form (29 Dec) | **not on a real photo yet.** Six public PDFs (two Kendriya Vidyalaya admissions, KYC, Aadhaar, a hospital claim, a caste certificate in Hindi) were turned into pictures with tilt and shadow. On five pages with real models, blanks with the right name: KYC 73 of 88 before, 86 to 88 after. Hospital 28 of 36, then all. Aadhaar 38 of 52, then 49 to 52. The other two were right. Names arrive in 5 to 7 s, before 12 to 14 s. The KYC form was filled by typing and its PDF looked at |
 | Tested on a real phone | `/email` on an iPhone, three times on 28 Dec, by the user |
 | Git repo | public, [aryaman-aga/half-said](https://github.com/aryaman-aga/half-said), first commit 25 Dec |
 | Deployed | **yes (26 Dec): https://half-said.onrender.com**, on Render. Sample form, a corrected class and an email that switched from Ravi to Priya all worked there, by typing. The front page, **https://halfsaid.onrender.com**, opened the really sleeping app by itself after 14.5 s (tried once) |
 
-**Next:** a Hindi speaker reads `public/letters.js`, then ten real form photos.
+**Next:** a Hindi speaker reads `public/letters.js`, then a real phone photo of a paper form.
 
 **Not built:** other letters with blanks, or these three in the nine newer languages, moving a blank by dragging, a recording to watch while queueing, PDF files as input, printing only the answers.
 
@@ -144,7 +144,11 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **The app's own question is cut from what it hears** (`withoutQuestion`), and only the whole of it. "Pita ka naam Rakesh hai" repeats most of "Pita ka naam kya hai?", and an earlier version threw it away.
 - **A bare name at the start is the student's** (`isUnspoken`). 105B gave "Arun Kumar, class six" to the father 4 times in 4.
 - **When Sarvam is down, the page says so** (`isDown`) and does not blame the photo.
-- **The model never gives positions on a form.** Code finds and numbers the boxes, the model only names the numbers.
+- **The model never gives positions on a form.** Code finds and numbers the boxes, the model only names the numbers. It reads them from the page: each blank gets a red tag such as `[12]`, Document AI prints that picture, and the tag lands beside its words. With the plain page as print, Gemma followed the words and slipped by one on crowded forms.
+- **A page with more than 40 blanks is named in two halves,** side by side in time (`cutOf`, `part`), and the model is told which blanks share a row.
+- **Squares of one question are one line for the model** (`squaresOf`, `ticksIn`): "Gender [form.25] (write one of: Male / Female)", and code ticks the square. Shown each square, 105B said yes to 30 of them for "Male, unmarried, Indian", and ticked Non-vegetarian for "Veg khata hai" 3 times in 3. Now 27 of 27 on nine sentences, corrections included.
+- **Everything under "For office use" is left alone,** also a name or a tick, because the naming prompt says so. Before, the KYC form's office box got filled.
+- **A new form forgets what was said for the last one** (`clearForm`), also as background. One person's birth date once landed on the next form.
 - **The front page opens on the form,** and a second scene answers a letter. **"Write an email" stays among the buttons at the top** (28 Dec, asked for by the user, after a redesign had moved it down). Dates come after. Mentor feedback on 25 Dec: stay niche.
 - **One page file, three uses (27 Dec, asked for by the user).** `which.js` puts `data-for` on the page and the styles, words and example follow it. The form page keeps the whole story, with its email and dates. The email and date pages make only their own kind.
 - **What belongs on another page is dropped by code** (`NOT_HERE` in `session.js`), and the person is told at the pause. The prompts do not know about pages, because changing one rule moves others.
@@ -154,7 +158,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Language is one small menu at the top** (28 Dec, the user's choice, in place of a switch beside the microphone). It is set once, and the room by the microphone is for the letter.
 - **Lists and notes are hidden in three places:** `HIDDEN` in `session.js` drops them, rule 12 in `prompts.js` skips them, and the pages no longer offer them. Saved ones still show in the browser that saved them, from `localStorage`.
 - **A tick that was heard must be confirmed, like a name.** It is marked red and holds back the PDF. A wrong food or allergy tick is easy to miss.
-- **Code keeps one of two opposite squares ticked** (`settleOpposites`): veg and non-veg, yes and no, male and female, boy and girl. Asking the model to do it, by rule or by example, made other ticks worse. Other choices, such as blood groups, can still end up with two ticks, both marked red.
+- **Code keeps one of two opposite squares ticked** (`settleOpposites`): veg and non-veg, yes and no, male and female, boy and girl, married and unmarried. Asking the model to do it, by rule or by example, made other ticks worse. Other choices, such as blood groups, can still end up with two ticks, both marked red.
 - **Safety kinds (name, ID, signature) come from the label as well as the model**, see `kindOf`, so one model mistake cannot switch a rule off.
 - **Buttons name what happens** ("Make the PDF", "Open my mail app", "Save"). Approving still stamps the paper "OK". The design document calls every one of these "OK".
 - **Plain words on screen:** form, blank, email, list, note, date, save, remove. "Desk", "paper", "pencil" and "set aside" are for the code only.
@@ -190,7 +194,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Remembered details count as typed,** so speech cannot change them. Tapping the blank can.
 - **The tone of an email goes beside the message, not in the rules** (`formalIn`). In the rules, "my daughter" became "her daughter". The English greeting is quoted for English only, because it turned a Tamil letter English.
 - **Real Gemma puts Japanese letters in some Odia questions** (3 of 4). `parseNames` drops such a question, so that blank is not asked aloud.
-- **Reading a form is as slow as Sarvam's Document AI is that day:** 3.2 s in all on 25 Dec, 13.7 s on 26 Dec, when Document AI alone took 8 to 9 s. After 15 s Gemma goes on without the print. People can talk meanwhile.
+- **Reading a form is as slow as Sarvam's Document AI is that day:** 3.2 s in all on 25 Dec, 13.7 s on 26 Dec, when Document AI alone took 8 to 9 s. After 15 s Gemma goes on without the print. People can talk meanwhile. On 29 Dec, 5 to 7 s.
 - **A sleeping app holds a picture request until it is awake.** Asked for before the front page has loaded, that kept the browser calling the page unfinished, so `wake` starts on `load`.
 - **The connection takes about half a second to open on the live site.** `tell` holds messages until then. It used to drop them, so a quick tap on "Use a sample form" waited forever. Localhost hides this.
 - **Real 105B mixes up lists and notes.** It answered `note1.as=3 litre doodh ; 3 kilo atta` for a list and `note1.as=list` for a note, so `as` is dropped or wrong and list lines are lost. The stand-in never does this, so `npm test` cannot catch it.
@@ -205,12 +209,14 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **A long talk uses most of Sarvam's 60 requests a minute,** so the letter at its end can be refused. It waits and tries again for about half a minute. Never run two real-model checks side by side: refusals look like lost words.
 - **Still copies example names now and then** ("Sunil sir" once appeared from nowhere). `isBorrowed` drops them unless they were said. A new name in `EXAMPLES` must be added to `EXAMPLE_NAMES`. **Not fixed:** it knows those names only in English and Hindi letters, so a real மீனா or Nair said in Tamil or Malayalam letters leaves "To" empty.
 - **The day rule must stay number 4** in `reading()`, because the line above it says "see rule 4".
+- **Left over on crowded forms:** of several squares to tick at once, such as "Update: Address, Mobile", some stay empty. Of "Sunita Gupta" only "Sunita" may reach split name blanks. A page of text that is no form still gets a few blanks, marked doubtful. Two long dotted lines on one school form are not found.
+- **Clef doubts a few right names too** (6 of 144 at 0.5, against 132 of 135 wrong names caught). A question that names both languages helped on two forms and hurt on two, so it stayed as it was.
 - **Real 105B copies whatever the prompt shows it.** Example names landed on real forms, "drop mail1" deleted good emails, plain emails asked for a form. So `reading()` shows only lines that can apply now, examples are earlier chat turns with blanks numbered from 41, and `mayAttach` checks that a form was mentioned.
 - **Changing one prompt rule moves others.** Try everyday sentences on the real model several times each, once is not enough. More than about 55 calls a minute gives errors that look like wrong answers.
 - **"nahi" makes 105B take back its own last answer.** Shown "Non-vegetarian=yes" as YOUR LAST ANSWER, it heard "nahi, non veg" and wrote no. So `withoutTicks` leaves ticks out of it. Test corrections the way the app reads them: said before, a live reading, then the pause. Single readings passed 48 of 48 while the app was wrong.
 - **"Isko Priya ko email kar do" made 105B forget the form** 17 times in 20 (27 Dec), so `withForm` adds it by an exact rule: "isko", "ise", "isse", "yeh" or "this", a person, a sending word, no message after "ki", and nothing else on the desk it could mean. Such a sentence is also read without YOUR LAST ANSWER, because with it the answers just given for the form were lost at the pause. The letter still repeats those answers at times (4 of 10 on 28 Dec).
 - **A thing asked for and then not needed can stay in the letter.** "Projector le aaye", then "projector ki zaroorat nahi hai", gives both sentences. An example letter and two other ways of labelling the correction were tried on 28 Dec: each lost facts in other letters.
-- **Still wrong at times:** "nahi, ladka hai" also ticks an unrelated "Bus needed: No", and "bus chahiye" once ticked No (both marked red). "Email Meena ko bhejna" after a pause makes a second email unless they say "nahi" first. "Bhej do isko Priya ko", with the verb first, still misses the form.
+- **Still wrong at times:** "Email Meena ko bhejna" after a pause makes a second email unless they say "nahi" first. "Bhej do isko Priya ko", with the verb first, still misses the form.
 - **Turning thinking off on `sarvam-105b` is `reasoning_effort: 'none'`,** in lower case. The docs say `None`, which fails. We use `sarvam-105b-conversations`: it did as well and is faster.
 - **The key goes in `.env`, never `.env.example`.** The example file is published.
 - **Sarvam 105B: 60 requests a minute for the whole account** on pay-as-you-go. One live talker can use most of it, so people talking at once share it, see Decisions.

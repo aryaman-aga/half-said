@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findBlanks } from '../public/blanks.js';
+import { cutOf, findBlanks } from '../public/blanks.js';
 import { evenLight, unwarp } from '../public/page.js';
 
 const W = 1000;
@@ -13,7 +13,7 @@ function page() {
   const kit = {
     px,
     fill,
-    box(x, y, w, h, t = 2) { fill(x, y, w, t); fill(x, y + h - t, w, t); fill(x, y, t, h); fill(x + w - t, y, t, h); return kit; },
+    box(x, y, w, h, t = 2, v = 40) { fill(x, y, w, t, v); fill(x, y + h - t, w, t, v); fill(x, y, t, h, v); fill(x + w - t, y, t, h, v); return kit; },
     line(x, y, w, t = 2) { fill(x, y, w, t); return kit; },
     dots(x, y, w) { for (let i = 0; i < w; i += 7) fill(x + i, y, 2, 2); return kit; },
     latin(x, y, letters) { for (let i = 0; i < letters; i++) { fill(x + i * 11, y, 2, 14); fill(x + i * 11, y + (i % 3) * 6, 7, 2); } return kit; },
@@ -150,4 +150,179 @@ test('corners placed carelessly: a table tilted by 2.5 degrees still gives its a
   }).find();
   assert.deepEqual(found.map((b) => b.type), ['box', 'box', 'box', 'box']);
   for (const b of found) assert.ok(b.x > 300 && b.w > 560 && near(b.h, 64, 6), JSON.stringify(b));
+});
+
+// --- what six real forms showed (29 Dec): a school admission, KYC, Aadhaar, a hospital claim, a caste certificate and a notice ---
+
+test('several dotted gaps on one row are a blank each, though letters sit between them', () => {
+  const found = page().latin(40, 100, 9).dots(145, 113, 180).latin(330, 100, 6).dots(400, 113, 180).latin(586, 100, 8).dots(680, 113, 180).find();
+  assert.equal(found.length, 3);
+  [145, 400, 680].forEach((x, i) => assert.ok(near(found[i].x, x, 14) && near(found[i].w, 180, 20), JSON.stringify(found[i])));
+});
+
+test('a short dotted gap, as for an age, is a place to write', () => {
+  const found = page().latin(40, 100, 9).dots(145, 113, 48).latin(200, 100, 6).find();
+  assert.equal(found.length, 1);
+});
+
+test('squares printed in pale grey count as much as black ones', () => {
+  const p = page();
+  for (let i = 0; i < 10; i++) p.box(200 + i * 17, 100, 19, 19, 2, 208);
+  p.box(200, 200, 300, 40, 2, 214).latin(60, 212, 8);
+  assert.deepEqual(p.find().map((b) => [b.type, b.cells]), [['comb', 10], ['box', undefined]]);
+});
+
+test('a square for ticking may be half as wide again as it is tall', () => {
+  const found = page().box(100, 100, 27, 18).latin(134, 102, 5).box(260, 100, 27, 18).latin(294, 102, 7).find();
+  assert.deepEqual(found.map((b) => b.type), ['tick', 'tick']);
+});
+
+const date = (p, size, gap, letters) => {
+  const at = [];
+  let x = 200;
+  for (const group of [2, 2, 4]) {
+    for (let i = 0; i < group; i++, x += size) { at.push(x); p.box(x, 100, size + 2, size + 2, 2, letters ? 190 : 40); if (letters) p.latin(x + size / 2 - 3, 100 + size / 2 - 7, 1); }
+    x += gap;
+  }
+  return at;
+};
+test('squares for day, month and year are one blank, and each letter knows its square', () => {
+  for (const [size, gap, letters] of [[18, 20, false], [48, 30, false], [24, 20, true]]) {
+    const p = page().latin(60, 108, 8);
+    const at = date(p, size, gap, letters);
+    const [blank, ...rest] = p.find();
+    assert.equal(rest.length, 0, JSON.stringify(rest));
+    assert.deepEqual([blank.type, blank.cells], ['comb', 8]);
+    assert.ok(blank.at.every((x, i) => near(x, at[i], 4)), `${blank.at} is not ${at}`);
+  }
+});
+
+test('three groups of four squares, as for Aadhaar, are one blank of twelve', () => {
+  const p = page();
+  for (let g = 0; g < 3; g++) for (let i = 0; i < 4; i++) p.box(200 + g * 105 + i * 20, 100, 22, 22);
+  const found = p.find();
+  assert.deepEqual(found.map((b) => [b.type, b.cells]), [['comb', 12]]);
+});
+
+test('a tail hanging from the row above does not cut a line in two', () => {
+  const p = page().latin(60, 100, 6).line(140, 116, 400);
+  p.fill(330, 88, 6, 8);
+  const found = p.find();
+  assert.equal(found.length, 1);
+  assert.ok(near(found[0].x, 140) && near(found[0].w, 400, 12), JSON.stringify(found[0]));
+});
+
+test('the box of a question with its own ticks is not one more blank', () => {
+  const found = page().box(60, 100, 860, 34).latin(72, 110, 8).box(200, 106, 22, 22).latin(230, 110, 8).box(340, 106, 22, 22).latin(370, 110, 6).find();
+  assert.deepEqual(found.map((b) => b.type), ['tick', 'tick']);
+});
+
+test('small ticking squares of three millimetres are found too, black or grey', () => {
+  const found = page().box(100, 100, 16, 16, 1.5).latin(134, 102, 5).box(260, 100, 16, 16, 2, 205).latin(294, 102, 7).find();
+  assert.deepEqual(found.map((b) => b.type), ['tick', 'tick']);
+});
+
+test('tiny print is not a dotted line', () => {
+  const p = page();
+  for (let i = 0; i < 60; i++) { p.fill(200 + i * 5, 100 + (i % 4 ? 2 : 0), 1, i % 4 ? 5 : 7, 120); p.fill(200 + i * 5, 104, 3, 1, 120); }
+  assert.deepEqual(p.find(), []);
+});
+
+test('the rule under a heading is not a line to write on, a bare one is', () => {
+  assert.deepEqual(page().latin(400, 100, 20).line(60, 122, 880, 3).find(), []);
+  assert.deepEqual(page().latin(60, 60, 8).line(60, 122, 880).find().map((b) => b.type), ['line']);
+});
+
+test('a faint border inside a table is not a line to write on', () => {
+  const p = page().box(60, 100, 860, 120).latin(72, 112, 14).latin(72, 152, 30);
+  p.fill(62, 140, 856, 2, 214);
+  assert.ok(p.find().every((b) => b.type !== 'line'));
+});
+
+test('rows of pale squares that almost touch are still two rows', () => {
+  const p = page();
+  for (const y of [100, 124]) for (let i = 0; i < 20; i++) p.box(200 + i * 17, y, 19, 20, 2, 205);
+  assert.deepEqual(p.find().map((b) => [b.type, b.cells]), [['comb', 20], ['comb', 20]]);
+});
+
+test('a line with the next line or the next row of print close below it is still a place to write', () => {
+  const found = page().latin(60, 100, 6).line(140, 116, 300).line(60, 124, 880, 3).latin(60, 200, 6).line(140, 216, 300).latin(60, 225, 70).find();
+  assert.deepEqual(found.map((b) => [b.type, Math.round(b.x / 20)]), [['line', 7], ['line', 7]]);
+});
+
+test('white letters on a dark band hold no squares to tick', () => {
+  const p = page();
+  p.fill(60, 100, 500, 40, 40);
+  p.box(80, 108, 24, 24, 3, 235).box(120, 108, 24, 24, 3, 235);
+  assert.deepEqual(p.find(), []);
+});
+
+test('two questions in one cell: the room between them is for the first', () => {
+  const p = page().box(60, 100, 880, 34).latin(72, 110, 6).latin(560, 110, 10);
+  for (let i = 0; i < 10; i++) p.box(700 + i * 20, 104, 22, 24);
+  const found = p.find();
+  assert.deepEqual(found.map((b) => b.type), ['box', 'comb']);
+  assert.ok(found[0].x > 130 && found[0].x + found[0].w < 562, JSON.stringify(found[0]));
+});
+
+test('a label with a note under it leaves the room beside the label', () => {
+  const [blank, ...rest] = page().box(60, 100, 880, 50).latin(72, 106, 6).latin(72, 130, 62).find();
+  assert.equal(rest.length, 0);
+  assert.ok(blank.x > 130 && blank.w > 700 && blank.y + blank.h <= 130, JSON.stringify(blank));
+});
+
+test('a round letter is not a square to tick', () => {
+  const p = page().box(300, 100, 20, 20);
+  for (const [cx, cy] of [[110, 110], [160, 110]]) for (let y = cy - 14; y <= cy + 14; y++) for (let x = cx - 12; x <= cx + 12; x++) { const d = Math.hypot((x - cx) / 12, (y - cy) / 14); if (d <= 1 && d > 0.8) p.fill(x, y, 1, 1); }
+  assert.deepEqual(p.find().map((b) => [b.type, b.x > 290]), [['tick', true]]);
+});
+
+test('tiny grey print, half too pale to be ink, is not a line to write on', () => {
+  const p = page();
+  for (let i = 0; i < 60; i++) { p.fill(200 + i * 5, 100, 1, 7, 205); p.fill(200 + i * 5, 103, 3, 1, 190); p.fill(200 + i * 5, 106, 4, 1, 212); }
+  assert.deepEqual(p.find(), []);
+});
+
+test('two lines for an address, close together, are both places to write', () => {
+  const found = page().latin(60, 100, 6).line(140, 116, 500).line(140, 132, 500).latin(660, 120, 9).find();
+  assert.deepEqual(found.map((b) => b.type), ['line', 'line']);
+  assert.ok(found[1].y >= 116, 'the second must not cover the first line');
+});
+
+test('a label with a note under it, on a page that is not quite straight', () => {
+  const p = page().box(60, 100, 880, 50).latin(72, 108, 6).latin(72, 130, 62);
+  const [blank, ...rest] = p.map((x, y, old) => old[Math.min(H - 1, Math.max(0, Math.round(y + (x - 500) * 0.012))) * W + x]).find();
+  assert.equal(rest.length, 0);
+  assert.ok(blank && blank.x > 130 && blank.w > 300, JSON.stringify(blank));
+});
+
+test('tiny black print, read as a thick row of dots, is not a line to write on', () => {
+  const p = page();
+  for (let i = 0; i < 40; i++) { p.fill(200 + i * 6, 100, 1, 6, 60); p.fill(200 + i * 6, 100, 4, 1, 60); p.fill(200 + i * 6, 102, 4, 2, 60); p.fill(200 + i * 6, 105, 4, 1, 60); }
+  assert.deepEqual(p.find(), []);
+});
+
+test('groups of four with a closed gap between them are still one Aadhaar number', () => {
+  const p = page();
+  for (const g of [0, 1, 2]) for (let i = 0; i < 4; i++) p.box(200 + g * 112 + i * 20, 100, 22, 24);
+  for (const g of [0, 1]) p.box(280 + g * 112, 100, 34, 24);
+  assert.deepEqual(p.find().map((b) => [b.type, b.cells]), [['comb', 12]]);
+});
+
+test('a crowded page is cut between two rows, about halfway, and never through a blank', () => {
+  const row = (y, h = 20) => [0, 1, 2].map((i) => ({ x: i * 300, y, w: 200, h }));
+  const rows = (count) => Array.from({ length: count }, (_, i) => row(100 + i * 30)).flat();
+  assert.equal(cutOf(rows(13)), undefined, '39 blanks fit on one picture');
+  const cut = cutOf(rows(20));
+  assert.equal(rows(20).filter((b) => b.y + b.h < cut).length, 30);
+  assert.ok(!rows(20).some((b) => cut > b.y && cut < b.y + b.h));
+  const photo = { x: 900, y: 300, w: 200, h: 200 };
+  const beside = cutOf([...rows(20), photo]);
+  assert.ok(beside <= 300 || beside >= 500, `${beside} goes through the photo box`);
+  assert.equal(cutOf([...rows(20), { x: 900, y: 0, w: 100, h: 900 }]), undefined, 'no gap, so the page stays whole');
+});
+
+test('blanks side by side share a row, as on the page', () => {
+  const found = page().box(60, 100, 200, 40).box(360, 103, 200, 40).box(660, 98, 200, 40).box(60, 300, 200, 40).box(60, 500, 200, 40).box(560, 500, 200, 40).find();
+  assert.deepEqual(found.map((b) => [b.n, b.row]), [[1, 1], [2, 1], [3, 1], [4, 2], [5, 3], [6, 3]]);
 });

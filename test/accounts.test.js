@@ -161,7 +161,7 @@ test('how it asks and how it writes are kept, and their next form and email foll
   ws.on('message', (data, isBinary) => { if (!isBinary) heard.push(JSON.parse(data)); });
   const until = async (is) => { for (let i = 0; i < 400 && !heard.some(is); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(heard.some(is)); };
   const photo = 'data:image/jpeg;base64,/9j/AAAA';
-  ws.send(JSON.stringify({ type: 'form', plain: photo, marked: photo, blanks: [{ n: 1, type: 'box' }], language: 'ta-IN' }));
+  ws.send(JSON.stringify({ type: 'form', marked: [photo], blanks: [{ n: 1, type: 'box' }], language: 'ta-IN' }));
   await until((m) => m.type === 'form' && m.state === 'ready');
   ws.send(JSON.stringify({ type: 'talk', today: '2026-12-28', language: 'hi-IN', typed: true, page: 'form' }));
   await until((m) => m.type === 'talking');

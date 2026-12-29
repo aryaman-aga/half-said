@@ -8,7 +8,7 @@ header { display: grid; grid-template-columns: auto 1fr auto auto; align-items: 
 /* a label pasted on the mat, like the ones on the papers: what is printed, then the answer in ink */
 .language { --ring: var(--ink); display: flex; align-items: center; min-height: 2.75rem; padding-left: .9rem; background: var(--paper); color: var(--pencil); border-radius: 4px; }
 .language:hover { background: #fff; }
-.language span { padding-top: .2rem; }
+.language span { padding-top: .2rem; white-space: nowrap; }
 #language { appearance: none; min-height: 2.75rem; padding: .2rem 2.2rem 0 .5rem; border: 0; border-radius: 4px; background: url("chevron.svg") no-repeat right .8rem center / .75rem; color: var(--ink); font-weight: 600; cursor: pointer; }
 #language:disabled { opacity: 1; color: var(--pencil); background-image: none; cursor: default; }
 #me { position: relative; }
@@ -63,10 +63,11 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
 #details dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .1rem 1rem; margin: 0; }
 #details dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .tools { padding: 0 1.25rem 1.25rem; }
-.blank { scroll-margin: 4rem; position: absolute; display: block; min-height: 0; padding: 0; background: #1b3a9e0d; border-radius: 2px; color: var(--pencil); font: 400 1.9cqw/1 var(--print-face); text-align: left; overflow: hidden; white-space: nowrap; }
+.blank { scroll-margin: 4rem; position: absolute; display: flex; align-items: center; justify-content: flex-start; min-height: 0; padding: 0; background: #1b3a9e0d; border-radius: 2px; color: var(--pencil); font: 400 1.9cqw/1 var(--print-face); text-align: left; overflow: hidden; white-space: nowrap; }
 .blank:hover { background: #1b3a9e24; }
 .blank:disabled { background: none; }
 .blank span { padding-inline: .8cqw; }
+.blank.is-tall { white-space: normal; }
 .blank span:not(:empty) { display: inline-block; background: var(--paper); line-height: 1.6; } /* clear of the lines between digit boxes */
 .blank[data-state=filled] { background: none; }
 .blank[data-state=check] { background: #b5231a12; border-bottom: 2px dashed var(--red); }

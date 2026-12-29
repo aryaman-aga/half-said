@@ -14,7 +14,8 @@ const HELP = {
 };
 const LIMIT = 45_000;
 const sarvam = createSarvam({ key: process.env.SARVAM_API_KEY, base: process.env.SARVAM_BASE || undefined });
-const picture = (name) => readFileSync(new URL(`../test/form-${name}.jpg`, import.meta.url));
+const picture = readFileSync(new URL('../test/form-marked.jpg', import.meta.url)); // the sample form as the page sends it
+const image = `data:image/jpeg;base64,${picture.toString('base64')}`;
 let failed = false;
 
 async function step(name, work) {
@@ -44,19 +45,18 @@ let fields = FORM.map(([, , kind], i) => ({ n: i + 1, label: `Blank ${i + 1}`, k
 
 let text = '';
 await step('Sarvam Vision reads the print', async (_, signal) => {
-  text = await sarvam.parse(picture('plain'), signal);
-  return { note: text.slice(0, 60).replace(/\s+/g, ' '), isWrong: !/picnic|anandpur|student/i.test(text) };
+  text = await sarvam.parse(picture, signal);
+  const seen = blanks.filter(({ n }) => text.includes(`[${n}]`)).length;
+  return { note: `${seen} of 16 numbers among the words. ${text.slice(0, 60).replace(/\s+/g, ' ')}`, isWrong: seen < 12 || !/picnic|anandpur|student/i.test(text) };
 });
 await step('Gemma names 16 blanks', async (_, signal) => {
-  const image = `data:image/jpeg;base64,${picture('marked').toString('base64')}`;
   fields = parseNames(await sarvam.see(namingPrompt({ text, blanks, image, language: 'hi-IN' }), signal), blanks);
   const wrong = fields.filter((f, i) => !FORM[i][1].test(f.label) || f.kind !== FORM[i][2]);
   return { note: `${16 - wrong.length} of 16 right${wrong.length ? `. Not: ${wrong.map((f) => `${f.n} "${f.label}" (${f.kind})`).join(', ')}` : ''}`, isWrong: wrong.length > 2 };
 });
 await step('Clef doubts a wrong name', async (_, signal) => {
-  const image = `data:image/jpeg;base64,${picture('marked').toString('base64')}`;
   const sure = await sarvam.decide('A paper form. Every place to fill has a red number.', doubts([{ n: 1, label: 'Name of student' }, { n: 8, label: 'Blood group' }]), [image], signal);
-  return { note: `right name ${sure.b1?.toFixed(2)}, wrong name ${sure.b8?.toFixed(2)} (doubted under 0.60)`, isWrong: !(sure.b1 > sure.b8) };
+  return { note: `right name ${sure.b1?.toFixed(2)}, wrong name ${sure.b8?.toFixed(2)} (doubted under 0.50)`, isWrong: !(sure.b1 > sure.b8) };
 });
 
 const today = '2026-12-24'; // a Thursday
@@ -71,13 +71,13 @@ const read = (words, desk, wanted, unwanted, { before = '', last = '' } = {}) =>
   return { ms: since(), note: `first line after ${first ?? since()} ms. ${answer.trim().replace(/\n/g, ' ; ')}`, isWrong: missing.length > 0 || unwanted?.test(answer) };
 };
 const formDesk = setForm(emptyDesk(), fields);
-const [veg, nonVeg] = [/: ?veg/i, /non/i].map((name) => fields.find((f) => name.test(f.label))?.n);
+const veg = fields.find((f) => /: ?veg/i.test(f.label))?.n;
 const vegDesk = apply(formDesk, [{ id: 'form', blank: String(veg), value: 'yes' }]);
 const picnicDesk = apply(emptyDesk(), [['mail1', 'to', 'Ravi sir'], ['mail1', 'about', 'main kal nahi aaungi'], ['event1', 'what', 'Picnic'], ['event1', 'when', '2026-12-25']].map(([id, blank, value]) => ({ id, blank, value })));
 const times = [
   await step('105B: form, email and date', read("Aarav Sharma, class five, nahi, six. Yeh form Ravi sir ko email kar do, no wait, Priya ma'am ko. Aur Friday ko picnic calendar mein daal do.", formDesk, [/form\.1\]=.*Aarav/m, /form\.2\]=.*(?:6|six)/im, /^mail1\.to=.*Priya/m, /^mail1\.attach=form/m, /^event1\.when=friday/im], /\.to=.*Ravi/)),
   await step("105B: mother's name, not father's", read('Mummy ka naam Sunita Sharma, koi bimari nahi.', formDesk, [/form\.4\]=.*Sunita/m], /form\.3\]=|^mail|^event/m)),
-  await step('105B: veg, then non veg', read('nahi, non veg khata hai.', vegDesk, [new RegExp(`form\\.${nonVeg}\\]=yes`, 'm')], new RegExp(`form\\.${veg}\\]=yes`, 'm'), { before: 'veg khata hai.', last: `Food: Non-vegetarian [form.${nonVeg}]=yes` })),
+  await step('105B: veg, then non veg', read('nahi, non veg khata hai.', vegDesk, [/^Food \[form\.\d+\]=non-?veg/im], /=veg/im, { before: 'veg khata hai.' })),
   await step('105B: a plain email, no form', read("Ravi sir ko email kar do ki main kal nahi aa paungi, no wait, Priya ma'am ko.", emptyDesk(), [/^mail1\.to=.*Priya/m], /attach|=.*Ravi|^event|^drop/m)),
   await step('105B: a new day after a pause', read('Picnic Friday ko nahi, agle Monday ko hai.', picnicDesk, [/^event1\.when=next monday/im], /^event2|^drop|^mail/m)),
   await step('105B: cancels an email', read('Email rehne do.', picnicDesk, [/^drop mail1/m], /event/)),

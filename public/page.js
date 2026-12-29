@@ -109,25 +109,29 @@ export function greyOf(page) {
   return grey;
 }
 
-/** A copy of the page with each blank's number in red, for the model that names them. */
-export function numbered(page, blanks) {
+/** Copies of the page, one or two, with each blank's number on a red tag, for the models that name them. In "[12]" the hooks keep it apart from the print. */
+export function numbered(page, blanks, cut = page.height) {
   const copy = canvasOf(page.width, page.height);
   const context = copy.getContext('2d');
   context.drawImage(page, 0, 0);
   context.textBaseline = 'middle';
-  context.lineJoin = 'round';
   for (const { n, x, y, w, h, type } of blanks) {
     const size = Math.max(18, Math.min(30, h * 0.8));
-    context.font = `bold ${size}px Arial, sans-serif`;
-    context.textAlign = type === 'tick' ? 'center' : 'left';
-    const at = type === 'tick' ? x + w / 2 : x + 6;
-    context.lineWidth = 6;
-    context.strokeStyle = '#fff';
-    context.strokeText(n, at, y + h / 2);
-    context.fillStyle = '#e00000';
-    context.fillText(n, at, y + h / 2);
+    const tag = `[${n}]`;
+    context.font = `bold ${size * 0.9}px Arial, sans-serif`;
+    const wide = context.measureText(tag).width;
+    const left = type === 'tick' ? x + (w - wide) / 2 : x + 6;
+    context.fillStyle = '#d00000';
+    context.fillRect(left - 3, y + h / 2 - size * 0.6, wide + 6, size * 1.2);
+    context.fillStyle = '#fff';
+    context.fillText(tag, left, y + h / 2 + 1);
   }
-  return copy;
+  if (cut === page.height) return [copy];
+  return [[0, cut], [cut, page.height]].map(([from, to]) => {
+    const half = canvasOf(page.width, to - from);
+    half.getContext('2d').drawImage(copy, 0, -from);
+    return half;
+  });
 }
 
 export const jpegOf = (canvas, quality = 0.8) => canvas.toDataURL('image/jpeg', quality);

@@ -3,7 +3,7 @@
 
 const MOST = 90;
 
-/** Ink is whatever is clearly darker than its own surroundings, so shadows do not count. */
+/** Ink is whatever is clearly darker than its own surroundings, so shadows do not count. In the map, 1 is ink and 2 is grey print too pale to be sure of. */
 function inkOf(grey, w, h) {
   const r = Math.round(w * 0.025);
   const sums = new Float64Array((w + 1) * (h + 1));
@@ -20,10 +20,39 @@ function inkOf(grey, w, h) {
     for (let x = 0; x < w; x++) {
       const x0 = Math.max(0, x - r); const x1 = Math.min(w, x + r + 1);
       const mean = (sums[y1 * (w + 1) + x1] - sums[y0 * (w + 1) + x1] - sums[y1 * (w + 1) + x0] + sums[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
-      if (grey[y * w + x] < mean * 0.86 - 4) ink[y * w + x] = 1;
+      const v = grey[y * w + x];
+      if (v < mean * 0.94 - 2) ink[y * w + x] = v < mean * 0.86 - 4 ? 1 : 2;
     }
   }
   return ink;
+}
+
+/** Lines too pale to count as ink, such as the grey squares on a bank form: darker than the paper on both sides, for a few pixels along. */
+function paleOf(grey, w, h, down) {
+  const r = Math.max(3, Math.round(w * 0.0035));
+  const along = down ? w : 1;
+  const out = new Uint8Array(w * h);
+  for (const far of [Math.round(w * 0.0022), r]) { // near too, as two rows of squares can be a millimetre apart
+    const over = down ? far : far * w;
+    for (let y = r; y < h - r; y++) {
+      for (let x = r; x < w - r; x++) {
+        const p = y * w + x;
+        if (out[p] || Math.min(grey[p - over], grey[p + over]) - grey[p] < 6) continue;
+        let line = 0; let before = 0; let after = 0;
+        for (let q = p - 2 * along; q <= p + 2 * along; q += along) { line += grey[q]; before += grey[q - over]; after += grey[q + over]; }
+        if (Math.min(before, after) - line >= 50) out[p] = 1; // 10 a pixel. Bare paper in a photo varies by about 2, a pale line is 20 or more
+      }
+    }
+  }
+  // Where two lines cross there is no paper beside them, so the crossing is filled in, if it is as dark as the line.
+  const last = w * h - 1;
+  for (let p = 0; p <= last; p++) {
+    if (!out[p] || out[p + along]) continue;
+    let q = p + along;
+    while (q <= last && q - p <= 2 * r * along && !out[q] && grey[q] <= grey[p] + 8) q += along;
+    if (q <= last && out[q]) for (let k = p + along; k < q; k += along) out[k] = 2;
+  }
+  return out.map((v) => (v ? 1 : 0));
 }
 
 /** Marks every pixel that sits in an unbroken run of ink at least `least` long, along rows or columns. */
@@ -41,18 +70,18 @@ function runs(ink, w, h, least, down) {
   return out;
 }
 
-/** Joins evenly spaced dots and dashes into one run, so a dotted line looks like a drawn one. */
-function joinDots(ink, w, h, { dot, gap, least }) {
+/** Joins dots and dashes into one run, so a dotted line looks like a drawn one. */
+function joinDots(ink, w, h, { gap, least }) {
   const out = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) {
-    let start = -1; let end = -1; let count = 0;
-    const close = () => { if (count >= 6 && end - start >= least) for (let k = start; k < end; k++) out[y * w + k] = 1; count = 0; start = -1; };
+    let start = -1; let end = -1; let count = 0; let inked = 0;
+    const close = () => { if ((count >= 6 || inked * 2 >= end - start) && end - start >= least) for (let k = start; k < end; k++) out[y * w + k] = 1; count = 0; inked = 0; start = -1; };
     for (let x = 0; x < w;) {
       if (!ink[y * w + x]) { if (start >= 0 && x - end > gap) close(); x++; continue; }
       let to = x;
       while (to < w && ink[y * w + to]) to++;
-      if (to - x > dot) close();
-      else { if (start < 0) start = x; end = to; count++; }
+      if (start < 0) start = x;
+      end = to; count++; inked += to - x;
       x = to;
     }
     if (start >= 0) close();
@@ -125,9 +154,13 @@ const isLike = (a, b, by = 0.25) => Math.abs(a - b) <= by * Math.max(a, b);
 
 export function findBlanks(grey, w, h) {
   const u = (part) => Math.max(1, Math.round(w * part));
-  const ink = inkOf(grey, w, h);
-  const across = runs(ink, w, h, u(0.02), false);
-  const down = runs(ink, w, h, u(0.0125), true);
+  const all = inkOf(grey, w, h);
+  const ink = all.map((v) => (v === 1 ? 1 : 0));
+  const withPale = (isDown) => { const pale = paleOf(grey, w, h, isDown); return ink.map((v, p) => v | pale[p]); };
+  const across = runs(withPale(false), w, h, u(0.011), false);
+  const standing = withPale(true);
+  const down = runs(standing, w, h, u(0.0105), true);
+  const sides = runs(standing, w, h, u(0.02), true); // too tall for a letter
 
   // 1. Boxes and table cells are the areas of paper fully closed in by drawn lines.
   const open = new Uint8Array(w * h).fill(1);
@@ -139,8 +172,17 @@ export function findBlanks(grey, w, h) {
     }
   }
   const closed = areas(open, w, h).filter((a) => a.x > 0 && a.y > 0 && a.x + a.w < w && a.y + a.h < h
-    && a.w >= u(0.011) && a.h >= u(0.011) && isFourSided(a));
-  const grown = closed.map((a) => inset(level(a), -2));
+    && a.w >= u(0.008) && a.h >= u(0.008) && isFourSided(a));
+  const isPaper = ({ x, y, w: bw, h: bh }) => { // and the paper around it too: white letters on a dark band hold no squares
+    const look = (by) => {
+      const got = { sum: 0, n: 0, most: 0 };
+      for (let j = Math.max(0, y - by); j < Math.min(h, y + bh + by); j += 2) for (let i = Math.max(0, x - by); i < Math.min(w, x + bw + by); i += 2) { const v = grey[j * w + i]; got.sum += v; got.n++; if (v > got.most) got.most = v; }
+      return got;
+    };
+    const near = look(u(0.006));
+    return near.sum / near.n > 0.7 * look(u(0.04)).most; // against the paper close by, which may lie in a shadow
+  };
+  const grown = closed.filter(isPaper).map((a) => ({ ...inset(level(a), -2), isRound: a.size < 0.86 * a.w * a.h }));
 
   // Long drawn lines are not print. On a tilted page a box's own border crosses its corners.
   const drawn = areas(across.map((v, p) => v | down[p]), w, h, { mark: (a) => Math.max(a.w, a.h) >= u(0.03) });
@@ -153,68 +195,150 @@ export function findBlanks(grey, w, h) {
     else labelled.push({ cell, inside });
   }
 
-  // A cell that holds its own label still has room to write, unless the answer cell is right beside it.
+  const isSmall = (c) => c.w <= u(0.056) && c.h <= u(0.056) && c.w / c.h > 0.4 && c.w / c.h < (c.w <= u(0.03) ? 2.1 : 1.7);
+  const isIn = (c, cell) => c.x >= cell.x - 5 && c.y >= cell.y - 5 && c.x + c.w <= cell.x + cell.w + 5 && c.y + c.h <= cell.y + cell.h + 5;
+
+  // A date often has pale letters in its squares, D D M M Y Y Y Y, so those with print inside may take part too.
+  const printed = new Set(labelled.map(({ cell }) => cell).filter(isSmall));
+  const small = [...cells.filter(isSmall), ...printed].sort((a, b) => a.x - b.x);
+
+  /** The widest stretch of a cell with print or squares on both sides of it. */
+  const widest = (inside, cell, squares) => {
+    let best = null; let from = -1;
+    for (let x = inside.left; x <= inside.right; x++) {
+      const isTaken = squares.some((c) => x >= c.x && x <= c.x + c.w) || inkIn(print, w, { x, y: cell.y + 5, w: 1, h: cell.h - 10 }).count;
+      if (!isTaken) { if (from < 0) from = x; continue; }
+      if (from >= 0 && x - from > (best?.w ?? 0)) best = { x: from, y: cell.y, w: x - from, h: cell.h };
+      from = -1;
+    }
+    return best && { ...best, x: best.x + u(0.008), w: best.w - 2 * u(0.008) };
+  };
+
+  // A cell that holds its own label still has room to write, unless the answer cell is right beside it or its squares are inside.
   const blanks = [];
   for (const { cell, inside } of labelled) {
     if (cell.h > u(0.11)) continue; // a frame around part of the form
+    const squares = small.filter((c) => c !== cell && isIn(c, cell));
+    if (squares.length) { // "Email: ____ Mobile number: [][][]": the room between two questions
+      const gap = cell.h <= u(0.045) && widest(inside, cell, squares);
+      if (gap && gap.w >= u(0.12)) blanks.push({ ...gap, type: 'box' });
+      continue;
+    }
     const beside = cells.some((c) => Math.abs(c.x - (cell.x + cell.w)) < u(0.008) && Math.min(c.y + c.h, cell.y + cell.h) - Math.max(c.y, cell.y) > 0.6 * Math.min(c.h, cell.h));
     if (beside) continue;
     const right = { x: inside.right + u(0.008), y: cell.y, w: cell.x + cell.w - inside.right - u(0.008), h: cell.h };
     const below = { x: cell.x, y: inside.bottom + 3, w: cell.w, h: cell.y + cell.h - inside.bottom - 3 };
-    if (below.h >= u(0.016) && below.w * below.h > right.w * right.h) blanks.push({ ...below, type: 'box' });
-    else if (right.w >= Math.max(u(0.06), 0.35 * cell.w)) blanks.push({ ...right, type: 'box' });
+    if (below.h >= u(0.016) && below.w >= u(0.06) && below.w * below.h > right.w * right.h) blanks.push({ ...below, type: 'box' });
+    else if (right.w >= Math.max(u(0.06), 0.35 * cell.w)) { if (right.h >= u(0.014)) blanks.push({ ...right, type: 'box' }); }
+    else if (cell.h <= u(0.06)) { // "Name:" with a note under it. Followed from the left, as on a tilted page the note rises beside the label
+      const start = inkIn(print, w, { x: inside.left, y: cell.y + 5, w: u(0.05), h: cell.h - 10 });
+      const row = { y: start.top, h: u(0.009) };
+      const isFree = (x) => !inkIn(print, w, { ...row, x, w: 1 }).count;
+      let x = inside.left; let gap = 0;
+      while (x < cell.x + cell.w && gap < u(0.012)) gap = isFree(x++) ? gap + 1 : 0;
+      let end = x;
+      while (end < cell.x + cell.w - 5 && isFree(end)) end++;
+      const note = inkIn(print, w, { x: inside.left, y: row.y + u(0.013), w: u(0.05), h: cell.y + cell.h - 5 - row.y - u(0.013) });
+      if (note.count && note.top - cell.y >= u(0.014) && end - x >= 0.25 * cell.w) blanks.push({ x, y: cell.y, w: end - x, h: note.top - cell.y, type: 'box' });
+    }
   }
 
   // 2. Small equal cells side by side take one letter each. A small square alone is for ticking.
-  const isSmall = (c) => c.w <= u(0.045) && c.h <= u(0.045) && c.w / c.h > 0.4 && c.w / c.h < 1.7;
-  const small = cells.filter(isSmall).sort((a, b) => a.x - b.x);
+  const isLevel = (a, b) => Math.abs(a.y - b.y) <= u(0.006) && isLike(a.w, b.w) && isLike(a.h, b.h);
   const used = new Set();
+  const sets = [];
   for (const first of small) {
     if (used.has(first)) continue;
     const row = [first];
     for (const c of small) {
       const last = row.at(-1);
-      if (c !== last && c.x > last.x && Math.abs(c.x - last.x - last.w) <= u(0.007) && Math.abs(c.y - last.y) <= u(0.006) && isLike(c.w, last.w) && isLike(c.h, last.h)) row.push(c);
+      if (c !== last && c.x > last.x && Math.abs(c.x - last.x - last.w) <= u(0.007) && isLevel(c, last)) row.push(c);
     }
     row.forEach((c) => used.add(c));
-    const { x, y } = first;
-    if (row.length >= 3) blanks.push({ x, y, w: row.at(-1).x + row.at(-1).w - x, h: first.h, type: 'comb', cells: row.length });
-    else for (const c of row) if (isLike(c.w, c.h, 0.35)) blanks.push({ x: c.x, y: c.y, w: c.w, h: c.h, type: 'tick' });
+    sets.push(row);
+  }
+  // Day, month and year, or an Aadhaar number in fours, are one answer.
+  const joined = new Set();
+  for (const one of sets) {
+    const next = (row) => sets.find((r) => r.length > 1 && !joined.has(r) && isLevel(r[0], row.at(-1)) && r[0].x > row.at(-1).x + row.at(-1).w && r[0].x - row.at(-1).x - row.at(-1).w <= 2.5 * row[0].w);
+    const two = !joined.has(one) && next(one);
+    const three = two && next(two);
+    if (three && ['2,2,4', '2,2,2', '4,4,4'].includes([one, two, three].map((r) => r.length).join())) { [two, three].forEach((r) => joined.add(r)); one.isWhole = true; one.push(...two, ...three); sets.filter((r) => r.length === 1 && r[0].x > one[0].x && r[0].x < one.at(-1).x && Math.abs(r[0].y - one[0].y) <= u(0.006)).forEach((r) => joined.add(r)); }
+  }
+  for (const row of sets) {
+    if (joined.has(row)) continue;
+    const isDate = row.isWhole || ([6, 8].includes(row.length) && row.every((c) => printed.has(c)));
+    if (!isDate && row.some((c) => printed.has(c))) continue;
+    const { x, y, w: one, h: tallness } = row[0];
+    if (row.length >= 3 || (row.length === 2 && one <= u(0.025))) blanks.push({ x, y, w: row.at(-1).x + row.at(-1).w - x, h: tallness, type: 'comb', cells: row.length, at: row.map((c) => c.x) });
+    else for (const c of row) if (!c.isRound && isLike(c.w, c.h, 0.52)) blanks.push({ x: c.x, y: c.y, w: c.w, h: c.h, type: 'tick' });
   }
   for (const c of cells) if (!isSmall(c) && c.w >= u(0.035) && c.h >= u(0.014)) blanks.push({ x: c.x, y: c.y, w: c.w, h: c.h, type: 'box' });
 
   // 3. A drawn or dotted line is a place to write if there is free paper above it and nothing hangs from it.
   // The bar on top of a Hindi word is also a line, but its letters hang from it.
-  const least = u(0.055);
-  const dotted = joinDots(ink, w, h, { dot: u(0.009), gap: u(0.011), least });
+  const least = u(0.03);
+  const upright = runs(ink, w, h, u(0.0055) + 1, true);
+  const thin = ink.map((v, p) => (upright[p] ? 0 : v)); // no stems of letters, which look like dots where they stand
+  const dotted = joinDots(thin, w, h, { gap: u(0.011), least });
   const lines = new Uint8Array(w * h);
   for (let p = 0; p < lines.length; p++) lines[p] = across[p] | dotted[p];
+  const hanging = ink.map((v, p) => (across[p] ? 0 : v)); // a second line close below hangs from nothing
+  const inked = runs(ink, w, h, u(0.011), false);
+  const beside = all.map((v, p) => (v && !lines[p] && !lines[p - w] && !lines[p + w] ? 1 : 0)); // print of any shade, without the line and its blurred rim
   const tall = u(0.024);
+  const low = u(0.016); // the least room to write in, as tails hang down from the row above
+  const lowest = u(0.012); // under another line, as in an address
   for (const line of areas(lines, w, h, { wide: u(0.008) })) {
     if (line.w < least || line.h > u(0.006) + 0.05 * line.w) continue;
     if (line.y < u(0.015) || line.y + line.h > h - u(0.015)) continue; // the edge of the paper
     const isEdge = grown.some((c) => (Math.abs(line.y - c.y) < u(0.012) || Math.abs(line.y - c.y - c.h) < u(0.012)) && Math.min(line.x + line.w, c.x + c.w) - Math.max(line.x, c.x) > 0.5 * Math.min(line.w, c.w));
     if (isEdge) continue;
-    // Looks along the line in narrow strips, following its slope, for the longest stretch that is free.
+    const meets = (x) => { for (let y = line.y - 4; y < line.y + line.h + 4; y++) for (let i = Math.max(0, x - 4); i <= Math.min(w - 1, x + 4); i++) if (sides[y * w + i]) return true; return false; };
+    const ends = meets(line.x) + meets(line.x + line.w - 1);
+    let dark = 0;
+    for (let x = line.x; x < line.x + line.w; x++) for (let y = line.y; y < line.y + line.h; y++) if (ink[y * w + x]) { dark++; break; }
+    if (ends === 2 || (ends && dark < 0.5 * line.w)) continue; // a border inside a table
+    // Looks along the line in narrow strips, following its slope, for the stretches that are free.
     const strip = u(0.004);
     const heightAt = (x) => { for (let y = line.y; y < line.y + line.h; y++) if (lines[y * w + x]) return y; return -1; };
-    let best = null; let from = null; let y = line.y;
-    for (let x = line.x; x <= line.x + line.w; x += strip) {
-      const here = x < line.x + line.w ? heightAt(x) : -1;
-      if (here >= 0) y = here;
+    const free = [];
+    let y = line.y;
+    let hasPrint = false; // something stands on the line
+    let isCut = false;
+    let solid = 0;
+    for (let x = line.x; x < line.x + line.w; x += strip) {
+      const here = heightAt(x);
+      if (here >= 0) { y = here; for (let j = here; j < line.y + line.h; j++) if (across[j * w + x]) { solid += strip; break; } }
       let bottom = y;
-      while (bottom < h - 1 && bottom - y < u(0.006) && lines[bottom * w + Math.min(x, w - 1)]) bottom++;
-      const isFree = x < line.x + line.w && y - tall > 0
-        && !inkIn(ink, w, { x, y: y - tall, w: strip, h: tall - 3 }).count
-        && inkIn(ink, w, { x, y: bottom + 2, w: strip, h: u(0.007) }).count === 0;
-      if (isFree) from ??= { x, y };
-      if ((!isFree || x + strip > line.x + line.w) && from) {
-        const end = isFree ? line.x + line.w : x;
-        if (!best || end - from.x > best.w) best = { x: from.x, w: end - from.x, y: Math.min(from.y, y) };
-        from = null;
+      while (bottom < h - 1 && bottom - y < u(0.006) && lines[bottom * w + x]) bottom++;
+      if (y - tall <= 0 || inkIn(upright, w, { x: x - strip, y: y - 2, w: 3 * strip, h: u(0.006) }).count
+        || inkIn(ink, w, { x, y: y - lowest, w: strip, h: lowest - 1 }).count || inkIn(hanging, w, { x, y: y - low, w: strip, h: low - 1 }).count || inkIn(hanging, w, { x, y: bottom + 2, w: strip, h: u(0.005) }).count) {
+        hasPrint = true;
+        if (inkIn(ink, w, { x, y: y - u(0.005), w: strip, h: u(0.005) - 1 }).count) isCut = true; // print standing on the line, not a tail from above
+        continue;
       }
+      const rim = inkIn(beside, w, { x, y: y - strip - 1, w: strip, h: strip }).count + inkIn(beside, w, { x, y: bottom + 2, w: strip, h: strip }).count;
+      const drawn = inkIn(inked, w, { x, y, w: 1, h: Math.max(1, bottom - y) }).count ? strip : 0;
+      const thick = (bottom - y) * strip;
+      const last = free.at(-1);
+      const end = Math.min(x + strip, line.x + line.w);
+      if (last && !isCut && x - last.end <= u(0.012)) Object.assign(last, { end, y: Math.min(last.y, y), size: last.size + strip, rim: last.rim + rim, drawn: last.drawn + drawn, thick: last.thick + thick }); // one long tail, not a word
+      else free.push({ x, end, y, size: strip, rim, drawn, thick });
+      isCut = false;
     }
-    if (best && best.w >= least) blanks.push({ x: best.x, y: best.y - tall, w: best.w, h: tall, type: 'line' });
+    if (hasPrint && solid > 0.65 * w) continue; // the rule under a heading
+    // Tiny print also looks like a row of dots, but it is thicker and has more print right above and below it.
+    const sum = (key) => free.reduce((total, part) => total + part[key], 0);
+    if (sum('drawn') < 0.5 * sum('size') && sum('rim') > 0.025 * strip * sum('size')) continue;
+    for (const part of free) {
+      if (part.end - part.x < least || part.size < 0.85 * (part.end - part.x)) continue;
+      const size = part.end - part.x;
+      if (part.rim > 0.15 * strip * size || (part.drawn < 0.9 * size && part.thick > u(0.0035) * size)) continue;
+      const above = inkIn(ink, w, { x: part.x, y: part.y - tall, w: size, h: tall - lowest });
+      const room = above.count ? Math.max(lowest, part.y - above.bottom - 1) : tall;
+      blanks.push({ x: part.x, y: part.y - room, w: part.end - part.x, h: room, type: 'line' });
+    }
   }
 
   // 4. Reading order: rows from the top, each from the left.
@@ -225,5 +349,15 @@ export function findBlanks(grey, w, h) {
     if (row && middle - row.middle < 0.5 * Math.min(b.h, row.h)) row.items.push(b);
     else rows.push({ middle, h: b.h, items: [b] });
   }
-  return rows.flatMap((row) => row.items.sort((a, c) => a.x - c.x)).slice(0, MOST).map((b, i) => ({ n: i + 1, ...b }));
+  return rows.flatMap((row, i) => row.items.sort((a, c) => a.x - c.x).map((b) => ({ ...b, row: i + 1 }))).slice(0, MOST).map((b, i) => ({ n: i + 1, ...b }));
+}
+
+const CROWDED = 40; // blanks. With more on one picture, both models that name them lose their place
+/** Where to cut a crowded page, so that each half is read on its own: the gap between rows nearest the middle blank. */
+export function cutOf(blanks) {
+  if (blanks.length <= CROWDED) return undefined;
+  const middle = blanks[Math.round(blanks.length / 2)].y - 3;
+  const isFree = (y) => !blanks.some((b) => y > b.y - 3 && y < b.y + b.h + 3);
+  for (let off = 0; off < middle; off++) for (const y of [middle - off, middle + off]) if (isFree(y) && blanks.some((b) => b.y > y)) return Math.round(y);
+  return undefined;
 }

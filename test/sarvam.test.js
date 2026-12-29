@@ -90,6 +90,8 @@ test('names from the model fit only the numbers that were drawn', () => {
 
 test('an unknown kind from the model is treated as plain text', () => {
   assert.equal(parseNames('1 | City | banana | Latin | no | Which city?', [{ n: 1 }])[0].kind, 'text');
+  const squares = parseNames('1 | Name | name | Latin | no | -\n2 | Checked by | office | Latin | no | -', [{ n: 1, type: 'tick' }, { n: 2, type: 'tick' }]);
+  assert.deepEqual(squares.map((f) => f.kind), ['tick', 'office'], 'a name said aloud must not tick the square beside "Name"');
 });
 
 test('unnamed blanks are not offered to the reader', () => {

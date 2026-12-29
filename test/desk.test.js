@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, goOn, describe, emptyDesk, leftOut, mark, parseLine, setForm, skipped, dayOf } from '../server/desk.js';
+import { apply, goOn, describe, emptyDesk, leftOut, mark, parseLine, setForm, skipped, dayOf, ticksIn } from '../server/desk.js';
 
 const read = (base, ...lines) => apply(base, lines.map(parseLine).filter(Boolean));
 const value = (desk, id, blank) => desk.papers[id]?.blanks[blank]?.value;
@@ -106,8 +106,31 @@ test('the description names papers, free names and form blanks, not values typed
 const ticks = (...labels) => setForm(emptyDesk(), labels.map((label, i) => ({ n: i + 1, label, kind: 'tick' })));
 const ticked = (desk) => Object.entries(desk.papers.form.blanks).filter(([, { value }]) => value === 'yes').map(([n]) => n).join();
 
+test('the squares of one question are one line for the model, because it ticks its way down a long list of them', () => {
+  const desk = read(ticks('Name', 'Name: First', 'Gender: Male', 'Gender: Female', 'Gender: Third / Other', 'Minor'), 'form.4=yes');
+  desk.papers.form.fields[1].kind = 'name';
+  const shown = describe(desk).split('\n').slice(0, -1);
+  assert.deepEqual(shown, ['Name: First [form.2] is empty', 'Gender [form.3]=Female (write one of: Male / Female / Third / Other)', 'Minor [form.6] is empty (write yes to tick it)'],
+    'and no square that only stands beside the name, or saying a name ticks it');
+  desk.papers.form.hand = ['5'];
+  assert.match(describe(desk), /^Gender \[form\.3\] is finished$/m);
+});
+
+test('the answer to such a question ticks the square it names', () => {
+  const { form } = ticks('Gender: Male', 'Gender: Female', 'Stay: Resident Indian', 'Stay: Non-Resident Indian', 'Bus: Yes', 'Bus: No', 'Minor', 'Update: Name', 'Update: Email').papers;
+  const squares = (line) => ticksIn(form, parseLine(line)).map((c) => `${c.blank}=${c.value}`).join();
+  assert.equal(squares('Gender [form.1]=female'), '2=yes');
+  assert.equal(squares('Stay [form.3]=Non-Resident Indian'), '4=yes', 'not the square whose words are inside it');
+  assert.equal(squares('Bus [form.5]=No'), '6=yes');
+  assert.equal(squares('Update [form.8]=Name / Email'), '8=yes,9=yes');
+  assert.equal(squares('Gender [form.1]=yes'), '1=yes', 'a yes to the question that was asked');
+  assert.equal(squares('Gender [form.1]=Indian'), '', 'no such square');
+  assert.equal(squares('Minor [form.7]=yes'), '7=yes');
+  assert.equal(squares('mail1.to=Ravi'), 'to=Ravi');
+});
+
 test('a change of mind between two opposites leaves one tick', () => {
-  for (const pair of [['Food: Vegetarian', 'Food: Non-vegetarian'], ['Veg', 'Non veg'], ['Gender: Female', 'Gender: Male'], ['Bus needed: Yes', 'Bus needed: No']]) {
+  for (const pair of [['Food: Vegetarian', 'Food: Non-vegetarian'], ['Veg', 'Non veg'], ['Gender: Female', 'Gender: Male'], ['Bus needed: Yes', 'Bus needed: No'], ['Married', 'Unmarried']]) {
     assert.equal(ticked(read(read(ticks(...pair), 'form.1=yes'), 'form.2=yes')), '2', pair.join());
     assert.equal(ticked(read(read(ticks(...pair), 'form.2=yes'), 'form.1=yes', 'form.2=yes')), '1', 'the old tick is only repeated');
     assert.equal(ticked(read(ticks(...pair), 'form.1=yes', 'form.2=yes')), '2', 'the later of two new ones');

@@ -83,11 +83,32 @@ function tidy(paper, blank, value) {
   return field && !EMPTY_FOREVER.includes(field.kind) ? value.replace(/(?<=^[^.]*)[\s,.।]+$/, '') || null : null; // the full stop ends their sentence, not the answer
 }
 
+/** "Gender: Male" is the question "Gender" and the choice "Male". */
+const halves = (label) => { const at = label.lastIndexOf(':'); return [label.slice(0, Math.max(0, at)).trim(), label.slice(at + 1).trim()]; };
+/** The squares to tick of one question, or the blank alone. */
+export function squaresOf(fields, field) {
+  const [ask] = halves(field.label);
+  return field.kind === 'tick' && ask ? fields.filter((f) => f.kind === 'tick' && plain(halves(f.label)[0]) === plain(ask)) : [field];
+}
+const wordsOnly = (s) => plain(s).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+
+/** The model answers a question that has several squares by name, "Gender [form.25]=Female". This is that answer as ticks. */
+export function ticksIn(form, change) {
+  const field = change.id === 'form' && form?.fields.find((f) => String(f.n) === change.blank);
+  const squares = field ? squaresOf(form.fields, field) : [];
+  if (squares.length < 2) return [change];
+  let left = ` ${wordsOnly(change.value)} `;
+  const named = squares.map((f) => [f, ` ${wordsOnly(halves(f.label)[1])} `]).sort((a, b) => b[1].length - a[1].length) // "Non-resident Indian" before "Resident Indian"
+    .filter(([, choice]) => { const isNamed = choice.trim() && left.includes(choice); if (isNamed) left = left.replace(choice, ' , '); return isNamed; });
+  if (!named.length) return /^(?:yes|no)$/i.test(change.value) ? [change] : [];
+  return squares.filter((f) => named.some(([g]) => g === f)).map((f) => ({ ...change, blank: String(f.n), value: 'yes' }));
+}
+
 const OPPOSITES = ['yes no', 'male female', 'boy girl'];
 /** Two squares of one question that cannot both be true, such as "Food: Veg" and "Food: Non-veg". */
 function areOpposites(a, b) {
-  const [[askA, isA], [askB, isB]] = [a, b].map((label) => { const at = label.lastIndexOf(':'); return [plain(label.slice(0, at + 1)), plain(label.slice(at + 1))]; });
-  const isNon = (x, y) => x !== y && x.replace(/^non[- ]?/, '') === y;
+  const [[askA, isA], [askB, isB]] = [a, b].map((label) => halves(label).map(plain));
+  const isNon = (x, y) => x !== y && x.replace(/^(?:non|un)[- ]?/, '') === y;
   return askA === askB && (isNon(isA, isB) || isNon(isB, isA) || OPPOSITES.some((pair) => pair === `${isA} ${isB}` || pair === `${isB} ${isA}`));
 }
 
@@ -289,8 +310,19 @@ export function describe(desk) {
   const next = { mail: 1, event: 1, note: 1 };
   for (const [id, paper] of Object.entries(desk.papers)) {
     if (paper.kind === 'form') {
-      for (const { n, label, kind, letters } of paper.fields) {
+      for (const field of paper.fields) {
+        const { n, label, kind, letters } = field;
         if (!label || EMPTY_FOREVER.includes(kind)) continue;
+        if (kind === 'tick' && paper.fields.some((f) => plain(halves(f.label)[0]) === plain(label))) continue; // the square beside "Name", which a name said aloud would tick
+        const squares = squaresOf(paper.fields, field);
+        if (squares.length > 1) { // one line for all: shown each square, the real model said yes to 30 of them for "Male, unmarried, Indian"
+          if (field !== squares[0]) continue;
+          const choices = (list) => list.map((f) => halves(f.label)[1]).join(' / ');
+          const on = choices(squares.filter((f) => isTicked(paper.blanks[f.n]?.value ?? '')));
+          const isDone = paper.locked || squares.some((f) => paper.hand.includes(String(f.n)));
+          lines.push(`${halves(label)[0]} [form.${n}]${isDone ? ' is finished' : `${on ? `=${on}` : ' is empty'} (write one of: ${choices(squares)})`}`);
+          continue;
+        }
         const value = paper.blanks[n]?.value;
         // The name comes before the number, because the model is good at copying names and bad at matching numbers to them.
         const how = `${letters === 'Devanagari' ? ' (in Hindi letters)' : ''}${kind === 'tick' ? ' (write yes to tick it)' : ''}`;
