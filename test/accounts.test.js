@@ -15,20 +15,17 @@ const listen = async (server) => { server.listen(0, '127.0.0.1'); await once(ser
 /** The app with a real database in memory, and a stand-in Google that signs in whoever `claims` says. */
 async function setup(t, { db, mostStored } = {}) {
   const claims = { aud: 'our-id', iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 600, sub: 'g1', name: 'Meera Sharma', email: 'meera@example.com' };
-  const octocat = { id: 583231, login: 'meera-s', name: 'Meera Sharma', email: null };
   const asked = [];
   const google = createServer(async (req, res) => {
     let body = '';
     for await (const piece of req) body += piece;
-    if (req.url === '/user') return res.writeHead(req.headers.authorization === 'Bearer gh-token' ? 200 : 401).end(JSON.stringify(octocat));
     asked.push(Object.fromEntries(new URLSearchParams(body)));
-    if (req.url === '/github') return res.end(JSON.stringify(asked.at(-1).code === 'bad' ? { error: 'bad_verification_code' } : { access_token: 'gh-token' }));
     res.end(JSON.stringify({ id_token: `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.x` }));
   });
   const outside = `http://${await listen(google)}`;
   const fake = await startFake();
   const own = db ?? new PGlite();
-  const accounts = createAccounts({ db: own, google: { id: 'our-id', secret: 'our-secret', tokenUrl: `${outside}/token` }, github: { id: 'gh-id', secret: 'gh-secret', tokenUrl: `${outside}/github`, userUrl: `${outside}/user` }, origin: 'https://app.test', mostStored });
+  const accounts = createAccounts({ db: own, google: { id: 'our-id', secret: 'our-secret', tokenUrl: `${outside}/token` }, origin: 'https://app.test', mostStored });
   const app = createApp({ sarvam: createSarvam({ key: 'k', base: fake.base, pollMs: 2 }), accounts, countMs: 5 });
   const host = await listen(app);
   t.after(async () => { google.close(); fake.close(); app.closeAllConnections(); app.close(); if (!db) await own.close(); });
@@ -48,12 +45,12 @@ async function setup(t, { db, mostStored } = {}) {
   const loginOf = (res) => cookieOf(res, 'hs')?.split(';')[0];
   const save = (cookie, more = {}) => ask('/api/papers', { cookie, method: 'POST', body: { key: 'k1', kind: 'email', title: 'Fees', to: 'Ravi', address: 'ravi@example.com', subject: 'Fees', body: 'Hello', how: 'Opened in Gmail', ...more } });
   const account = async (cookie) => (await ask('/api/account', { cookie })).json();
-  return { host, fake, db: own, asked, octocat, ask, signIn, withId, loginOf, save, account, cookieOf };
+  return { host, fake, db: own, asked, ask, signIn, withId, loginOf, save, account, cookieOf };
 }
 
 test('signing in with Google, and logging out', async (t) => {
   const { ask, signIn, asked, db, cookieOf } = await setup(t);
-  assert.deepEqual(await (await ask('/api/me')).json(), { on: true, ways: ['google', 'github', 'password'], person: null });
+  assert.deepEqual(await (await ask('/api/me')).json(), { on: true, ways: ['google', 'password'], person: null });
   const { start, done, cookie } = await signIn();
   const to = new URL(start.headers.get('location'));
   assert.equal(to.origin, 'https://accounts.google.com');
@@ -264,29 +261,6 @@ test('a login ends by itself: with the browser, after 30 quiet minutes, and afte
   assert.ok(await isIn());
   await set("since = now() - interval '12 hours'");
   assert.ok(!await isIn(), 'even if it was used all day');
-});
-
-test('signing in with GitHub gives an account of its own', async (t) => {
-  const { ask, signIn, asked, octocat, account, save, cookieOf, loginOf, db } = await setup(t);
-  await signIn();
-  const start = await ask('/login/github');
-  const to = new URL(start.headers.get('location'));
-  assert.equal(to.origin + to.pathname, 'https://github.com/login/oauth/authorize');
-  assert.equal(to.searchParams.get('client_id'), 'gh-id');
-  assert.equal(to.searchParams.get('redirect_uri'), 'https://app.test/login/github/done');
-  assert.equal(to.searchParams.get('scope'), null, 'asks for nothing but who they are');
-  const cookie = cookieOf(start, 'hs_state').split(';')[0];
-  const back = (code, more = {}) => ask(`/login/github/done?code=${code}&state=${to.searchParams.get('state')}`, { cookie, ...more });
-  assert.equal(loginOf(await back('c', { cookie: 'hs_state=other' })), undefined, 'did not start here');
-  assert.equal(loginOf(await back('bad')), undefined, 'GitHub said no');
-  const mine = loginOf(await back('c'));
-  assert.equal(asked.at(-1).client_secret, 'gh-secret');
-  assert.deepEqual((await (await ask('/api/me', { cookie: mine })).json()).person, { name: 'Meera Sharma', email: 'Meera Sharma', signOff: 'Regards,\nMeera Sharma', asksFormal: false, writesFormal: false }, 'shown by name, because GitHub kept the address private');
-  await save(mine);
-  octocat.name = null;
-  assert.equal((await account(loginOf(await back('c')))).papers.length, 1, 'the same person the next time');
-  assert.equal((await db.query('select * from people')).rows.length, 2, 'never joined to a Google account by name or address');
-  assert.doesNotMatch(JSON.stringify((await db.query('select * from people')).rows), /gh-token/);
 });
 
 test('making an account with an ID and a password, and signing in with it', async (t) => {

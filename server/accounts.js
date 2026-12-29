@@ -1,4 +1,4 @@
-// Signing in with Google, GitHub or an ID and password, the papers a person saved, and how much they used. Without its settings the app runs with no accounts at all.
+// Signing in with Google or an ID and password, the papers a person saved, and how much they used. Without its settings the app runs with no accounts at all.
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { idProblem, passwordProblem, tidyId } from '../public/signup.js';
@@ -29,8 +29,7 @@ const SCHEMA = [
     primary key (person, month))`,
   // added later, so a table that is already there gets them too
   'alter table people add column if not exists asks_formal boolean not null default false, add column if not exists writes_formal boolean not null default false',
-  'alter table people alter column google_id drop not null, add column if not exists github_id text, add column if not exists login text, add column if not exists password text',
-  'create unique index if not exists people_github on people (github_id)',
+  'alter table people alter column google_id drop not null, add column if not exists login text, add column if not exists password text',
   'create unique index if not exists people_login on people (login)',
   'alter table sessions add column if not exists since timestamptz not null default now()',
 ];
@@ -57,25 +56,15 @@ const SERVICES = {
       return { key: who.sub, name: who.name, email: who.email };
     },
   },
-  github: {
-    path: 'login/github', column: 'github_id', askUrl: 'https://github.com/login/oauth/authorize', tokenUrl: 'https://github.com/login/oauth/access_token', scope: {},
-    async who({ access_token: token }, { userUrl = 'https://api.github.com/user' }) {
-      if (!token) throw new Refusal(403);
-      const res = await fetch(userUrl, { signal: AbortSignal.timeout(WAIT_MS), headers: { authorization: `Bearer ${token}`, accept: 'application/json' } });
-      const who = await res.json();
-      if (!res.ok || !Number.isInteger(who.id)) throw new Refusal(403);
-      return { key: String(who.id), name: who.name || who.login, email: who.email };
-    },
-  },
 };
 
 const scrambled = promisify(scrypt);
 const scramble = (password, salt) => scrambled(password.normalize('NFKC'), salt, 32, SCRAMBLE);
 const NOBODY = `${randomBytes(16).toString('base64url')}.${randomBytes(32).toString('base64url')}`; // checked for an ID nobody has, so the time taken does not tell
 
-/** `db` is anything with pg's query(text, values). `google` and `github` hold an id and secret each, or are left out. `origin` is this app's own address. */
-export function createAccounts({ db, google, github, origin, mostStored = MOST_STORED }) {
-  const services = Object.entries({ google, github }).filter(([, given]) => given).map(([name, given]) => ({ name, ...SERVICES[name], ...given }));
+/** `db` is anything with pg's query(text, values). `google` holds an id and secret, or is left out. `origin` is this app's own address. */
+export function createAccounts({ db, google, origin, mostStored = MOST_STORED }) {
+  const services = Object.entries({ google }).filter(([, given]) => given).map(([name, given]) => ({ name, ...SERVICES[name], ...given }));
   const ways = [...services.map(({ name }) => name), 'password'];
   let ready;
   async function query(text, values) {

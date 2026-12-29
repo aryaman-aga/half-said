@@ -253,7 +253,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     accounts: hasAccounts ? createAccounts({
       db: await openDatabase(DATABASE_URL.trim()),
       google: service('GOOGLE'),
-      github: service('GITHUB'),
       origin: RENDER_EXTERNAL_URL || `http://localhost:${PORT}`,
     }) : undefined,
     limits: {

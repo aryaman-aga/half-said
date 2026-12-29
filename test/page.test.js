@@ -63,7 +63,7 @@ test('the privacy page says what the browser and the account really keep', async
   assert.deepEqual(kept, ['addresses', 'me', 'notes', 'details', 'used'], 'something new is kept in the browser: say so on the page');
   const { MOST_KEPT } = await import('../server/accounts.js');
   assert.ok(page.includes(`newest ${MOST_KEPT.email} emails and ${MOST_KEPT.form} forms`));
-  for (const fact of [/30 minutes without use/, /12 hours/, /GitHub/, /Sarvam/, /45 days/, /train/, /Singapore/, /email addresses/]) assert.match(page, fact);
+  for (const fact of [/30 minutes without use/, /12 hours/, /ID and (a )?password/, /Sarvam/, /45 days/, /train/, /Singapore/, /email addresses/]) assert.match(page, fact);
 });
 
 test('the data law section names its gaps, and people are told who hears them before they talk', () => {
