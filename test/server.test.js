@@ -42,7 +42,7 @@ test('the page is served, and nothing outside public is', async (t) => {
   const page = await fetch(`http://${host}/`);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
-  for (const file of ['index', 'desk', 'account']) {
+  for (const file of ['index', 'desk', 'account', 'privacy']) {
     const [, rule] = readFileSync(`public/${file}.html`, 'utf8').match(/<style>(.*)<\/style>/) ?? [];
     assert.match(rule ?? '', /@view-transition/, `${file}: pages fade into each other`);
     assert.ok(page.headers.get('content-security-policy').includes(createHash('sha256').update(rule).digest('base64')), `${file}: the policy lets its one inline style through`);
@@ -60,6 +60,7 @@ test('the form, the email and the date each have an address', async (t) => {
     assert.match(await answer.text(), /which\.js/);
   }
   assert.equal((await fetch(`http://${host}/emails`)).status, 404);
+  assert.match(await (await fetch(`http://${host}/privacy`)).text(), /Where your papers go/);
 });
 
 test('typed words become a paper, from start to finish', async (t) => {

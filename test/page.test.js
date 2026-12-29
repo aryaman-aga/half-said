@@ -40,9 +40,30 @@ test('the separate front page opens the live app, and keeps no half-working copy
   assert.match(page.slice(0, page.indexOf('</section>')), /href="form\/"[^]*href="email\/"[^]*href="reply\/"/, 'all three at the top');
   for (const tag of links) assert.match(tag, /href="(form|email|date|reply|account)\/">$/, 'in the same tab, to a waiting page of its own');
   for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg', 'form/index.html', 'email/index.html', 'date/index.html', 'reply/index.html', 'account/index.html', 'sample-letter.svg', 'waking.js', 'wake.js']) assert.ok(existsSync(join(out, file)), file);
-  for (const file of ['desk.html', 'account.html', 'account.js']) assert.ok(!existsSync(join(out, file)), file);
+  for (const file of ['desk.html', 'account.html', 'account.js', 'privacy.html']) assert.ok(!existsSync(join(out, file)), file);
   const waiting = readFileSync(join(out, 'email/index.html'), 'utf8');
   for (const [, link] of waiting.matchAll(/(?:href|src)="([^"]+)"/g)) assert.match(link, /^(?:\/|https:)/, 'it sits one folder down');
+});
+
+test('the privacy page opens on both addresses, and can be reached from every page', (t) => {
+  const out = mkdtempSync(join(tmpdir(), 'front-'));
+  t.after(() => rmSync(out, { recursive: true }));
+  execFileSync(process.execPath, ['scripts/build-front.js', out]);
+  assert.match(readFileSync(join(out, 'index.html'), 'utf8'), /href="privacy\/"/);
+  const page = readFileSync(join(out, 'privacy/index.html'), 'utf8');
+  const links = [...page.matchAll(/(?:href|src)="([^"]+)"/g)].map(([, link]) => link);
+  for (const link of links) assert.match(link, /^(?:\/|https:|#)/, 'it sits one folder down');
+  assert.ok(links.includes('/account/'), 'to the page that waits for the app');
+  for (const file of ['index', 'desk', 'account']) assert.match(readFileSync(`public/${file}.html`, 'utf8'), /href="privacy"/, file);
+});
+
+test('the privacy page says what the browser and the account really keep', async () => {
+  const page = readFileSync('public/privacy.html', 'utf8').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const kept = [...readFileSync('public/desk.js', 'utf8').matchAll(/'half-said\.(\w+)'/g)].map(([, key]) => key);
+  assert.deepEqual(kept, ['addresses', 'me', 'notes', 'details'], 'something new is kept in the browser: say so on the page');
+  const { MOST_KEPT } = await import('../server/accounts.js');
+  assert.ok(page.includes(`newest ${MOST_KEPT.email} emails and ${MOST_KEPT.form} forms`));
+  for (const fact of [/Sarvam/, /45 days/, /train/, /Singapore/, /email addresses/]) assert.match(page, fact);
 });
 
 test('the waiting page goes to the app with what was picked, once the app is up', async (t) => {

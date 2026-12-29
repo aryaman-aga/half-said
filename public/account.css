@@ -100,6 +100,7 @@ td:last-child { font-size: var(--title); }
 .leave { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
 .leave p { overflow-wrap: anywhere; }
 .leave b { font-weight: 600; }
+.ask p a, .leave a { color: inherit; text-underline-offset: .2em; }
 .leave button { margin-left: auto; }
 
 @media (max-width: 900px) {

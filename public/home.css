@@ -98,6 +98,21 @@ h1 { font-size: clamp(3rem, 7vw, 6.5rem); font-weight: 700; font-stretch: 75%; l
 footer { margin-top: clamp(3rem, 6vw, 5rem); padding: 1.25rem var(--side); display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 2rem; background: var(--mat-deep); font-size: var(--small); }
 footer a { color: inherit; padding-block: .3rem; text-underline-offset: .2em; }
 
+/* where your papers go: one question, asked of everything you hand over */
+.own > p { margin-top: 1rem; }
+.own a { color: var(--ink); text-underline-offset: .2em; }
+.opening { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); align-items: center; gap: 2rem var(--gap); }
+.opening h1 { font-size: clamp(3rem, 6vw, 5.5rem); margin-bottom: 1.5rem; }
+.opening > div > p { font-size: var(--large); max-width: 46ch; }
+.opening .slip { --ring: var(--ink); font-size: var(--body); }
+.slip h2 { font-size: var(--title); margin-bottom: .8rem; }
+.slip ul { padding-left: 1.1rem; display: grid; gap: .7rem; }
+.privacy .own dd { font-size: var(--body); }
+.privacy .own dd.hand { font-size: var(--large); }
+@media (min-width: 821px) { .privacy .own dd:not(.hand, .never) { padding-top: .85rem; } } /* level with its label */
+.register dl > div { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 8fr); }
+.register .goes { color: var(--red); }
+
 /* the page that waits for the app: a shop slip on an empty mat */
 .waking { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
 .waking main { display: grid; place-items: center; padding: 1rem var(--side) 20vh; }
@@ -122,4 +137,5 @@ footer a { color: inherit; padding-block: .3rem; text-underline-offset: .2em; }
   .own dl > div { grid-template-columns: minmax(0, 1fr); }
   .own dt { border-right: 0; padding-bottom: 0; }
   .own dd { padding-top: .2rem; }
+  .opening { grid-template-columns: minmax(0, 1fr); }
 }

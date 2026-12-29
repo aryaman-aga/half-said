@@ -25,6 +25,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Account and sign-in pages redesigned (28 Dec) | after the user called the first version half-baked. Checked in Chrome at 320, 390, 768, 1024 and 1440 px, signed out, empty and with papers, with a stand-in Google and Sarvam. **Not tried:** a real phone |
 | Remembered details (28 Dec) | built, asked for by the user: name, phone and address for the next form, kept in the browser, asked about before saving and before filling. Checked in the built-in browser at 390, 640 and 1280 px with the sample form read by real Sarvam. **Not tried:** a form that asks for the person's own name |
 | How it sounds (28 Dec) | built, asked for by the user: form questions in everyday family words, and a choice of formal questions and formal emails in the account. On real models: "அம்மா பேரு என்ன?" 4 of 4, in place of "தாயின் பெயர் என்ன?". Formal emails kept every fact in 4 of 4 in English, and 1 of 1 each in Tamil, Hindi and Marathi. **No native speaker has read the questions**, except the user's own Tamil example |
+| Privacy page (29 Dec) | built, at `/privacy`, asked for by the user. Checked in Chrome at 320, 390, 768, 1024 and 1440 px, on the app and on a local copy of the separate front page. What it says about other companies was read on their own pages the same day. **To do by the user:** opt out of training in the Sarvam account, then change that line on the page |
 | Lists and notes | **hidden (25 Dec)**: they failed 4 runs out of 4 on real 105B. The code and its tests are still there |
 | Nine more languages (28 Dec) | Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu. On real models, spoken by Bulbul: form and email to the right person 7 of 9 (both misses were misheard names), letters 17 of 18. Mid-sentence corrections, typed: 18 of 18. With a second sentence after a pause, typed once each: Tamil right, but "my" became "your" in Telugu and Marathi, and Bengali added a sentence. Short messages asked for in one of them came back in English, 9 of 30. Fixed: 30 of 30, and 24 of 24 harder ones. **No real speaker has tried them**, and calendar dates, ticks and pauses were not tried in them |
 | Phone screen redesigned (28 Dec) | captions, a language menu at the top, New email. Checked in the built-in browser at 320, 390, 1024 and 1280 px with a stand-in microphone. Used on an iPhone by the user the same day |
@@ -75,6 +76,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | `public/which.js` | which of the four pages this is, from its address (`/form`, `/email`, `/date` or `/reply`, all `desk.html`), set before anything is drawn |
 | `public/wake.js`, `waking.html`, `waking.js` | wake the sleeping app, and the page that waits for it, copied to `/form/`, `/email/`, `/date/`, `/reply/` and `/account/` on the separate front page |
 | `public/account.html`, `account.css`, `account.js` | the account page: past papers, sign-off, usage, pricing |
+| `public/privacy.html` | what is kept, where and for how long. Its styles are in `home.css` |
 | `public/me.js` | who is signed in, and sending their account a copy of a finished paper |
 | `public/details.js` | which blanks ask for the person's own name, phone and address, and what may be remembered. Pure functions |
 | `public/base.css` | colours, type and buttons for both pages |
@@ -93,7 +95,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 3. **Every name that was heard, not typed, is flagged "check spelling"** and blocks approving the form until tapped.
 4. **Anything typed into a blank stays in the browser, unless they sign in** (rule 6). ID, bank and card boxes ask to be typed. If a long number is spoken, it is held back until it ends, then swapped for a placeholder before a language model sees it.
 5. **The filled page never goes to Sarvam.** Only the blank form photo does.
-6. **Signed out, nothing is saved,** except the person's own name, phone and address, in their browser only and only after they say yes. Signed in, the account keeps finished emails, and filled forms **without ID, bank and card numbers** (`isPrivate`). No transcript or paper text ever goes into logs.
+6. **Signed out, nothing is saved on the server.** The browser remembers the name they sign with and the email addresses they use, and, only after they say yes, their own name, phone and address. Signed in, the account keeps finished emails, and filled forms **without ID, bank and card numbers** (`isPrivate`). No transcript or paper text ever goes into logs.
 7. **The Sarvam key, the Google secret and the database address live only in `.env`** and in Render's settings.
 8. **Never look like an official Sarvam product**, and never claim to be the first.
 
@@ -171,6 +173,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **`public/preview.jpg` is the picture shown when the link is shared.** It is a screenshot of the hero at 1200 by 630. Take it again if the hero changes.
 - **History is online, not in the browser** (the user's choice, 28 Dec), so rules 4 to 6 changed. The database is Neon: free with no time limit. Render's own free one ends after 30 days.
 - **The account is one office file** (28 Dec): closed, with papers showing, when signed out, and open when signed in. Everything lies inside it, so nothing floats on the mat. Usage is a bill that comes to ₹0, and pricing is a rate board.
+- **The privacy page never says "nothing leaves"** (29 Dec), because voice and photos go to Sarvam. Its question is "Does it leave your browser?", and its warnings come first. Change it in the same change as anything that saves or sends data. A test fails when the browser keeps something new.
 - **Signing in is optional and off without its settings.** Judges can use everything without it, and the app keeps working when the database is down.
 - **Remembering asks twice** (28 Dec, the user's words: "just ask me first"): after the PDF, before saving, and on the next form, before filling. "Forget them" is on the form page, and logging out forgets too, for shared computers.
 - **Only blanks that are plainly the person's own are remembered** (`ownBlanks`). In Indian scripts only the bare word counts, since "father's phone" is written in too many ways to list. A phone must look like a phone (`mayRemember`), so an Aadhaar number typed there is never kept. Another name on the form drops the old phone and address (`merged`).
@@ -224,7 +227,8 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Odia is `or-IN` when Saaras listens live and `od-IN` everywhere else.**
 - **"Email தமிழில் எழுதுங்க" needs the language's name in its own letters** in `namesLanguage`, or the request is dropped. The voice for every language is one Hindi voice (`VOICE`).
 - **Sarvam Vision gives positions per block, and a table is one block.** It cannot tell you where the empty boxes are.
-- **Document AI keeps uploads for 45 days by default** (another docs page says 8).
+- **Document AI keeps uploads for 45 days by default** (another docs page says 8). Only enterprise contracts can change it.
+- **Sarvam's privacy policy (29 July 2026) trains on inputs unless the account opts out,** and keeps them for 30 days after the last use. Its trust center says customer data is never used for others. The page follows the policy, the stricter of the two.
 - **Mail links cannot carry a file, and share sheets cannot carry an address.** So an email with the form attached needs one paste.
 - **Gmail refuses a long link:** 8,173 characters worked and about 9,000 gave an error page. Over 8,000, `gmailLink` leaves the text out and the page says to copy it.
 - **`.claude/launch.json` is in the repo.** Changing it to try something shows up in `git status`.

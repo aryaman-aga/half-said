@@ -11,6 +11,7 @@ header { display: grid; grid-template-columns: auto 1fr auto auto; align-items: 
 .language span { padding-top: .2rem; white-space: nowrap; }
 #language { appearance: none; min-height: 2.75rem; padding: .2rem 2.2rem 0 .5rem; border: 0; border-radius: 4px; background: url("chevron.svg") no-repeat right .8rem center / .75rem; color: var(--ink); font-weight: 600; cursor: pointer; }
 #language:disabled { opacity: 1; color: var(--pencil); background-image: none; cursor: default; }
+header p a:not(.button) { color: inherit; text-underline-offset: .2em; }
 #me { position: relative; }
 /* on the button itself for a moment, because floating under it, it covered what was said */
 #me [role=status]:not(:empty) { position: absolute; inset: 0; display: grid; place-items: center; padding-top: .2rem; border-radius: 4px; background: var(--slip); color: var(--print); font-weight: 600; pointer-events: none; }

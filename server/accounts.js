@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 const DAY_S = 86_400;
 const LOGIN_DAYS = 30;
 const MOST_BYTES = 1.5 * 1024 * 1024; // a form as a picture, written as text. The sample is 0.15 MB
-const MOST_KEPT = { email: 100, form: 30 }; // of each, for one person
+export const MOST_KEPT = { email: 100, form: 30 }; // of each, for one person
 const MOST_STORED = 700 * 1024 * 1024; // for everyone. A free Neon database holds 1 GB, and signing in needs room too
 const WAIT_MS = 10_000;
 const ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];

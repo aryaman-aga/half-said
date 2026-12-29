@@ -50,7 +50,7 @@ export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUN
   const files = new Set(readdirSync(PUBLIC, { withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith('.')).map((f) => f.name));
   const http = createServer((req, res) => {
     const asked = req.url.split('?')[0].slice(1) || 'index.html';
-    const name = PAGES.includes(asked) ? 'desk.html' : asked === 'account' ? 'account.html' : asked; // which.js reads the address to tell the three apart
+    const name = PAGES.includes(asked) ? 'desk.html' : ['account', 'privacy'].includes(asked) ? `${asked}.html` : asked; // which.js reads the address to tell the three apart
     const reply = (status, type, body) => {
       res.writeHead(status, { ...HEADERS, 'content-type': type.startsWith('image/') ? type : `${type}; charset=utf-8` });
       res.end(req.method === 'HEAD' ? undefined : body);
