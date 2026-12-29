@@ -15,17 +15,20 @@ const listen = async (server) => { server.listen(0, '127.0.0.1'); await once(ser
 /** The app with a real database in memory, and a stand-in Google that signs in whoever `claims` says. */
 async function setup(t, { db, mostStored } = {}) {
   const claims = { aud: 'our-id', iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 600, sub: 'g1', name: 'Meera Sharma', email: 'meera@example.com' };
+  const octocat = { id: 583231, login: 'meera-s', name: 'Meera Sharma', email: null };
   const asked = [];
   const google = createServer(async (req, res) => {
     let body = '';
     for await (const piece of req) body += piece;
+    if (req.url === '/user') return res.writeHead(req.headers.authorization === 'Bearer gh-token' ? 200 : 401).end(JSON.stringify(octocat));
     asked.push(Object.fromEntries(new URLSearchParams(body)));
+    if (req.url === '/github') return res.end(JSON.stringify(asked.at(-1).code === 'bad' ? { error: 'bad_verification_code' } : { access_token: 'gh-token' }));
     res.end(JSON.stringify({ id_token: `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.x` }));
   });
-  const tokenUrl = `http://${await listen(google)}/token`;
+  const outside = `http://${await listen(google)}`;
   const fake = await startFake();
   const own = db ?? new PGlite();
-  const accounts = createAccounts({ db: own, google: { id: 'our-id', secret: 'our-secret', tokenUrl }, origin: 'https://app.test', mostStored });
+  const accounts = createAccounts({ db: own, google: { id: 'our-id', secret: 'our-secret', tokenUrl: `${outside}/token` }, github: { id: 'gh-id', secret: 'gh-secret', tokenUrl: `${outside}/github`, userUrl: `${outside}/user` }, origin: 'https://app.test', mostStored });
   const app = createApp({ sarvam: createSarvam({ key: 'k', base: fake.base, pollMs: 2 }), accounts, countMs: 5 });
   const host = await listen(app);
   t.after(async () => { google.close(); fake.close(); app.closeAllConnections(); app.close(); if (!db) await own.close(); });
@@ -41,14 +44,16 @@ async function setup(t, { db, mostStored } = {}) {
     const done = await ask(`/login/done?code=c1&state=${new URL(start.headers.get('location')).searchParams.get('state')}`, { cookie: state });
     return { start, done, cookie: cookieOf(done, 'hs')?.split(';')[0] };
   }
+  const withId = (path, id, password, more) => ask(path, { method: 'POST', body: { id, password }, ...more });
+  const loginOf = (res) => cookieOf(res, 'hs')?.split(';')[0];
   const save = (cookie, more = {}) => ask('/api/papers', { cookie, method: 'POST', body: { key: 'k1', kind: 'email', title: 'Fees', to: 'Ravi', address: 'ravi@example.com', subject: 'Fees', body: 'Hello', how: 'Opened in Gmail', ...more } });
   const account = async (cookie) => (await ask('/api/account', { cookie })).json();
-  return { host, fake, db: own, asked, ask, signIn, save, account, cookieOf };
+  return { host, fake, db: own, asked, octocat, ask, signIn, withId, loginOf, save, account, cookieOf };
 }
 
 test('signing in with Google, and logging out', async (t) => {
   const { ask, signIn, asked, db, cookieOf } = await setup(t);
-  assert.deepEqual(await (await ask('/api/me')).json(), { on: true, person: null });
+  assert.deepEqual(await (await ask('/api/me')).json(), { on: true, ways: ['google', 'github', 'password'], person: null });
   const { start, done, cookie } = await signIn();
   const to = new URL(start.headers.get('location'));
   assert.equal(to.origin, 'https://accounts.google.com');
@@ -120,7 +125,7 @@ test('another site cannot act for someone who is signed in', async (t) => {
 test('nonsense is refused, and a wrong number is not an error', async (t) => {
   const { ask, signIn, save, host } = await setup(t);
   const { cookie } = await signIn();
-  for (const more of [{ kind: 'note' }, { key: '' }, { body: 'x'.repeat(20_001) }, { title: 7 }, { kind: 'form' }, { kind: 'form', pdf: Buffer.from('<script>').toString('base64') }]) assert.equal((await save(cookie, more)).status, 400, JSON.stringify(more).slice(0, 60));
+  for (const more of [{ kind: 'note' }, { key: '' }, { body: 'x'.repeat(20_001) }, { body: 'a\0b' }, { title: 7 }, { kind: 'form' }, { kind: 'form', pdf: Buffer.from('<script>').toString('base64') }]) assert.equal((await save(cookie, more)).status, 400, JSON.stringify(more).slice(0, 60));
   for (const id of ['99', 'abc', '99999999999999999999']) assert.equal((await ask(`/api/papers/${id}`, { cookie })).status, 404, id);
   const big = await fetch(`http://${host}/api/papers`, { method: 'POST', headers: { cookie, origin: `http://${host}` }, body: 'x'.repeat(2 * 1024 * 1024) }).then((r) => r.status, () => 413);
   assert.equal(big, 413);
@@ -239,4 +244,113 @@ test('without its settings the app has no accounts, and says so', async (t) => {
   assert.deepEqual(await (await fetch(`http://${host}/api/me`)).json(), { on: false, person: null });
   assert.equal((await fetch(`http://${host}/login`, { redirect: 'manual' })).status, 404);
   assert.equal((await fetch(`http://${host}/account`)).status, 200);
+});
+
+test('a login ends by itself: with the browser, after 30 quiet minutes, and after 12 hours at the latest', async (t) => {
+  const { ask, signIn, save, db, cookieOf } = await setup(t);
+  const { done, cookie } = await signIn();
+  const isIn = async () => Boolean((await (await ask('/api/me', { cookie })).json()).person);
+  const set = (change) => db.query(`update sessions set ${change}`);
+  const minutesLeft = async () => (await db.query('select extract(epoch from ends - now())::float / 60 as left from sessions')).rows[0].left;
+  assert.doesNotMatch(cookieOf(done, 'hs'), /Max-Age|Expires/i, 'the browser forgets it when it closes');
+  assert.ok(await minutesLeft() <= 30);
+  await set("ends = now() + interval '1 minute'");
+  assert.ok(await isIn());
+  assert.ok(await minutesLeft() > 29, 'using the app keeps it');
+  await set("ends = now() - interval '1 second'");
+  assert.ok(!await isIn(), 'nobody used it');
+  assert.equal((await save(cookie)).status, 401);
+  await set("ends = now() + interval '30 minutes', since = now() - interval '11 hours'");
+  assert.ok(await isIn());
+  await set("since = now() - interval '12 hours'");
+  assert.ok(!await isIn(), 'even if it was used all day');
+});
+
+test('signing in with GitHub gives an account of its own', async (t) => {
+  const { ask, signIn, asked, octocat, account, save, cookieOf, loginOf, db } = await setup(t);
+  await signIn();
+  const start = await ask('/login/github');
+  const to = new URL(start.headers.get('location'));
+  assert.equal(to.origin + to.pathname, 'https://github.com/login/oauth/authorize');
+  assert.equal(to.searchParams.get('client_id'), 'gh-id');
+  assert.equal(to.searchParams.get('redirect_uri'), 'https://app.test/login/github/done');
+  assert.equal(to.searchParams.get('scope'), null, 'asks for nothing but who they are');
+  const cookie = cookieOf(start, 'hs_state').split(';')[0];
+  const back = (code, more = {}) => ask(`/login/github/done?code=${code}&state=${to.searchParams.get('state')}`, { cookie, ...more });
+  assert.equal(loginOf(await back('c', { cookie: 'hs_state=other' })), undefined, 'did not start here');
+  assert.equal(loginOf(await back('bad')), undefined, 'GitHub said no');
+  const mine = loginOf(await back('c'));
+  assert.equal(asked.at(-1).client_secret, 'gh-secret');
+  assert.deepEqual((await (await ask('/api/me', { cookie: mine })).json()).person, { name: 'Meera Sharma', email: 'Meera Sharma', signOff: 'Regards,\nMeera Sharma', asksFormal: false, writesFormal: false }, 'shown by name, because GitHub kept the address private');
+  await save(mine);
+  octocat.name = null;
+  assert.equal((await account(loginOf(await back('c')))).papers.length, 1, 'the same person the next time');
+  assert.equal((await db.query('select * from people')).rows.length, 2, 'never joined to a Google account by name or address');
+  assert.doesNotMatch(JSON.stringify((await db.query('select * from people')).rows), /gh-token/);
+});
+
+test('making an account with an ID and a password, and signing in with it', async (t) => {
+  const { ask, withId, loginOf, save, account, db } = await setup(t);
+  const made = await withId('/signup', ' Meera.S ', 'purple kite over agra');
+  assert.equal(made.status, 204);
+  const cookie = loginOf(made);
+  assert.deepEqual((await (await ask('/api/me', { cookie })).json()).person, { name: '', email: 'meera.s', signOff: '', asksFormal: false, writesFormal: false });
+  await save(cookie);
+  await ask('/logout', { cookie, method: 'POST' });
+  const again = await withId('/login', 'MEERA.S', 'purple kite over agra');
+  assert.equal(again.status, 204);
+  assert.equal((await account(loginOf(again))).papers.length, 1);
+  assert.equal((await withId('/signup', 'meera.s', 'another long one here')).status, 409, 'taken');
+  for (const [id, password] of [['meera.s', 'purple kite over agr'], ['nobody', 'purple kite over agra'], ['meera.s', '']]) {
+    const no = await withId('/login', id, password);
+    assert.deepEqual([no.status, loginOf(no), await no.text()], [401, undefined, ''], 'the same answer for a wrong password and an ID nobody has');
+  }
+  const { rows: [{ password }] } = await db.query('select password from people');
+  assert.doesNotMatch(password, /purple|kite/, 'only a scrambled password is kept');
+});
+
+test('weak passwords and odd IDs are refused, and nobody signs in as a Google person with an empty password', async (t) => {
+  const { withId, signIn, db } = await setup(t);
+  await signIn();
+  for (const [id, password] of [['me', 'purple kite over agra'], ['meera s', 'purple kite over agra'], ['x'.repeat(61), 'purple kite over agra'], ['meera', 'short one'], ['meera', '9876543210'], ['meera', 'Password@123'], ['meera', 'aaaaaaaaaaaa'], ['meera', 'meera@2026!!'], ['meera', 'x'.repeat(201)], ['meera', 7], [null, null], [{}, []]]) {
+    assert.equal((await withId('/signup', id, password)).status, 400, `${id} ${password}`.slice(0, 60));
+  }
+  for (const [id, password] of [[null, null], ['', ''], [undefined, undefined], ['meera@example.com', ''], [{}, []]]) assert.equal((await withId('/login', id, password)).status, 401);
+  assert.equal((await db.query('select * from people')).rows.length, 1);
+});
+
+test('a password cannot be guessed over and over, and one ID being attacked does not lock out the others', async (t) => {
+  const { withId } = await setup(t);
+  await withId('/signup', 'meera', 'purple kite over agra');
+  await withId('/signup', 'ravi', 'seven green parrots');
+  for (let i = 0; i < 10; i++) assert.equal((await withId('/login', 'meera', `guess number ${i}`)).status, 401);
+  assert.equal((await withId('/login', 'meera', 'purple kite over agra')).status, 429, 'not even the right one, for a while');
+  assert.equal((await withId('/login', 'ravi', 'seven green parrots')).status, 204);
+});
+
+test('another site cannot sign someone in or up', async (t) => {
+  const { withId } = await setup(t);
+  for (const path of ['/signup', '/login']) assert.equal((await withId(path, 'meera', 'purple kite over agra', { origin: 'https://evil.test' })).status, 403);
+});
+
+test('an account table from before keeps its people when the new ways to sign in arrive', async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.query('create table people (id integer generated always as identity primary key, google_id text not null unique, name text not null, email text not null, sign_off text not null, since timestamptz not null default now())');
+  await db.query('create table sessions (token text primary key, person integer not null references people on delete cascade, ends timestamptz not null)');
+  await db.query("insert into people (google_id, name, email, sign_off) values ('g1', 'Meera', 'meera@example.com', 'Meera')");
+  const { signIn, withId, ask } = await setup(t, { db });
+  const { cookie } = await signIn();
+  assert.equal((await (await ask('/api/me', { cookie })).json()).person.signOff, 'Meera');
+  assert.equal((await withId('/signup', 'ravi', 'seven green parrots')).status, 204);
+});
+
+test('every answer about an account tells the browser to stay on HTTPS and to keep nothing', async (t) => {
+  const { ask, signIn } = await setup(t);
+  const { cookie, done } = await signIn();
+  for (const res of [done, await ask('/api/me', { cookie }), await ask('/api/account', { cookie }), await ask('/api/account'), await ask('/logout', { cookie, method: 'POST' }), await ask('/api/nothing')]) {
+    assert.match(res.headers.get('strict-transport-security'), /max-age=\d{8}/, res.url);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+  }
 });

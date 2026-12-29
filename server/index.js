@@ -13,7 +13,8 @@ import { Budget, Session } from './session.js';
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
 const HEADERS = {
-  'content-security-policy': "default-src 'self'; connect-src 'self' ws: wss:; style-src 'self' 'sha256-HZ4rB03Xrq48TXRrshZ0A/rzCbrI8O6Hcrjxi45i7Q8=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'self'; connect-src 'self' ws: wss:; style-src 'self' 'sha256-HZ4rB03Xrq48TXRrshZ0A/rzCbrI8O6Hcrjxi45i7Q8=' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+  'strict-transport-security': 'max-age=31536000',
   'permissions-policy': 'microphone=(self), camera=(self)',
   'referrer-policy': 'no-referrer',
   'x-content-type-options': 'nosniff',
@@ -46,6 +47,9 @@ export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUN
   let day = '';
   let used = { talk: new Map(), form: new Map() }; // visitor to count. In memory only, and forgotten every day
 
+  // shortcut: a visitor can fake this header. The daily limit still caps the spend, and wrong passwords are counted for each ID too.
+  const visitorOf = (req) => (limits.trustProxy && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
+
   // Only names found in public/ can ever be served, so a crafted path has nothing to reach.
   const files = new Set(readdirSync(PUBLIC, { withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith('.')).map((f) => f.name));
   const http = createServer((req, res) => {
@@ -55,7 +59,7 @@ export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUN
       res.writeHead(status, { ...HEADERS, 'content-type': type.startsWith('image/') ? type : `${type}; charset=utf-8` });
       res.end(req.method === 'HEAD' ? undefined : body);
     };
-    if (accounts?.owns(asked)) return void accounts.handle(req, res, asked);
+    if (accounts?.owns(asked)) { res.setHeaders(new Map(Object.entries(HEADERS))); return void accounts.handle(req, res, asked, visitorOf(req)); }
     if (asked === 'api/me') return reply(200, 'application/json', '{"on":false,"person":null}');
     if (req.method !== 'GET' && req.method !== 'HEAD') return reply(405, 'text/plain', 'Not allowed');
     if (!files.has(name)) return reply(404, 'text/plain', 'Not found');
@@ -98,8 +102,7 @@ export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUN
   });
 
   wss.on('connection', (ws, req) => {
-    // shortcut: a visitor can fake this header. The daily limit still caps the spend.
-    const visitor = (limits.trustProxy && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
+    const visitor = visitorOf(req);
     const send = (message) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
     let person; // read again at every "New email", since they may have changed how it should sound
     let used = { tokens: 0, forms: 0, seconds: 0 };
@@ -221,7 +224,8 @@ export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUN
 
 async function openDatabase(connectionString) {
   const { default: pg } = await import('pg');
-  const pool = new pg.Pool({ connectionString, max: 3, connectionTimeoutMillis: 10_000, query_timeout: 10_000 });
+  const ssl = !/@(?:localhost|127\.0\.0\.1)[:/]/.test(connectionString); // encrypted and checked, also when the address forgets to ask for it
+  const pool = new pg.Pool({ connectionString, ssl, max: 3, connectionTimeoutMillis: 10_000, query_timeout: 10_000 });
   pool.on('error', complain); // a free database hangs up when it is idle, and that must not stop the app
   return pool;
 }
@@ -238,13 +242,18 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     if (!Number.isInteger(n) || n < 0) { console.error(`${name} must be a whole number.`); process.exit(1); }
     return n;
   };
-  const { DATABASE_URL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, RENDER_EXTERNAL_URL } = process.env; // Render sets the last one itself
-  const hasAccounts = Boolean(DATABASE_URL && GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
+  const { DATABASE_URL, RENDER_EXTERNAL_URL } = process.env; // Render sets the last one itself
+  const hasAccounts = Boolean(DATABASE_URL);
+  const service = (name) => {
+    const [id, secret] = ['ID', 'SECRET'].map((part) => process.env[`${name}_CLIENT_${part}`]?.trim());
+    return id && secret ? { id, secret } : undefined;
+  };
   const app = createApp({
     sarvam: createSarvam({ key, base: base || undefined }),
     accounts: hasAccounts ? createAccounts({
       db: await openDatabase(DATABASE_URL.trim()),
-      google: { id: GOOGLE_CLIENT_ID.trim(), secret: GOOGLE_CLIENT_SECRET.trim() },
+      google: service('GOOGLE'),
+      github: service('GITHUB'),
       origin: RENDER_EXTERNAL_URL || `http://localhost:${PORT}`,
     }) : undefined,
     limits: {

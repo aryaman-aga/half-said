@@ -42,6 +42,8 @@ test('the page is served, and nothing outside public is', async (t) => {
   const page = await fetch(`http://${host}/`);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
+  assert.match(page.headers.get('content-security-policy'), /base-uri 'none'; form-action 'self'/);
+  assert.match(page.headers.get('strict-transport-security'), /max-age=\d{8}/);
   for (const file of ['index', 'desk', 'account', 'privacy']) {
     const [, rule] = readFileSync(`public/${file}.html`, 'utf8').match(/<style>(.*)<\/style>/) ?? [];
     assert.match(rule ?? '', /@view-transition/, `${file}: pages fade into each other`);

@@ -59,11 +59,11 @@ test('the privacy page opens on both addresses, and can be reached from every pa
 
 test('the privacy page says what the browser and the account really keep', async () => {
   const page = readFileSync('public/privacy.html', 'utf8').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-  const kept = [...readFileSync('public/desk.js', 'utf8').matchAll(/'half-said\.(\w+)'/g)].map(([, key]) => key);
-  assert.deepEqual(kept, ['addresses', 'me', 'notes', 'details'], 'something new is kept in the browser: say so on the page');
+  const kept = [...['desk', 'idle'].map((file) => readFileSync(`public/${file}.js`, 'utf8')).join('').matchAll(/'half-said\.(\w+)'/g)].map(([, key]) => key);
+  assert.deepEqual(kept, ['addresses', 'me', 'notes', 'details', 'used'], 'something new is kept in the browser: say so on the page');
   const { MOST_KEPT } = await import('../server/accounts.js');
   assert.ok(page.includes(`newest ${MOST_KEPT.email} emails and ${MOST_KEPT.form} forms`));
-  for (const fact of [/Sarvam/, /45 days/, /train/, /Singapore/, /email addresses/]) assert.match(page, fact);
+  for (const fact of [/30 minutes without use/, /12 hours/, /GitHub/, /Sarvam/, /45 days/, /train/, /Singapore/, /email addresses/]) assert.match(page, fact);
 });
 
 test('the data law section names its gaps, and people are told who hears them before they talk', () => {

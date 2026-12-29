@@ -22,6 +22,8 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Independent review (24 Dec) | 15 problems found, all fixed. Server fixes have tests, browser fixes were checked by hand or by reading |
 | Tested with a real Sarvam key | **yes, by typing (25 Dec).** In the app: sample form read in 3.2 s, then form, email and calendar filled from one sentence, the email 3.1 s before it ended. `npm run check` passes. 105B readings take 0.1 to 0.2 s. 47 everyday sentences, some tried twice: 62 of 67 tries right. **26 Dec:** single tick sentences 24 of 24, corrections after a pause 10 of 12 (food all right, the misses were gender and bus) |
 | Accounts (28 Dec) | built: Google sign-in, past emails and forms, sign-off, usage, pricing. Tested with a real local Postgres, a stand-in Google and a stand-in Sarvam. Joined with the five-people, letter and "New email" work the same day, and tried again in the browser with stand-ins. A real Google sign-in works on the live app (28 Dec, the user). So does saving an email with "I'm done, save it" |
+| Security check and automatic log-out (29 Dec) | asked for by the user. Every address was tried with every method, signed out, signed in and as someone else, plus other sites, broken logins and database words: 535 checks on a running copy with stand-ins, no hole found. Both live sites use TLS 1.3 with AES-256-GCM, also answer RSA with AES, and refuse TLS 1.0 and 1.1. Added: HTTPS-only header, a stricter page policy, log-out after 30 quiet minutes, and no talking to a database without encryption |
+| GitHub, and an ID with a password (29 Dec) | asked for by the user. Tried in the built-in browser at 375 and 1280 px with stand-ins. **GitHub needs its two settings in Render, and its button stays hidden until then. Not tried:** a real GitHub sign-in |
 | Account and sign-in pages redesigned (28 Dec) | after the user called the first version half-baked. Checked in Chrome at 320, 390, 768, 1024 and 1440 px, signed out, empty and with papers, with a stand-in Google and Sarvam. **Not tried:** a real phone |
 | Remembered details (28 Dec) | built, asked for by the user: name, phone and address for the next form, kept in the browser, asked about before saving and before filling. Checked in the built-in browser at 390, 640 and 1280 px with the sample form read by real Sarvam. **Not tried:** a form that asks for the person's own name |
 | How it sounds (28 Dec) | built, asked for by the user: form questions in everyday family words, and a choice of formal questions and formal emails in the account. On real models: "அம்மா பேரு என்ன?" 4 of 4, in place of "தாயின் பெயர் என்ன?". Formal emails kept every fact in 4 of 4 in English, and 1 of 1 each in Tamil, Hindi and Marathi. **No native speaker has read the questions**, except the user's own Tamil example |
@@ -69,7 +71,9 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | `server/letter.js` | what is asked about a photographed letter, and what code checks in the answer. Pure functions |
 | `server/numbers.js` | hides long numbers from language models. Pure functions |
 | `server/sarvam.js` | the Sarvam calls |
-| `server/accounts.js` | signing in with Google, saved papers, usage, and the database tables |
+| `server/accounts.js` | signing in with Google, GitHub or an ID and password, log-out, saved papers, usage, and the database tables |
+| `public/signup.js` | what an ID and a password must be like. Shared with the server. Pure functions |
+| `public/idle.js` | logs out after 30 minutes without use, across tabs |
 | `server/index.js` | page files, the desk socket, the queue, spending limits |
 | `public/index.html`, `home.css`, `home.js` | the front page |
 | `scripts/build-front.js` | copies the front page to `front/` for its own address, with its buttons opening the waiting page |
@@ -98,7 +102,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 4. **Anything typed into a blank stays in the browser, unless they sign in** (rule 6). ID, bank and card boxes ask to be typed. If a long number is spoken, it is held back until it ends, then swapped for a placeholder before a language model sees it.
 5. **The filled page never goes to Sarvam.** Only the blank form photo does.
 6. **Signed out, nothing is saved on the server.** The browser remembers the name they sign with and the email addresses they use, and, only after they say yes, their own name, phone and address. Signed in, the account keeps finished emails, and filled forms **without ID, bank and card numbers** (`isPrivate`). No transcript or paper text ever goes into logs.
-7. **The Sarvam key, the Google secret and the database address live only in `.env`** and in Render's settings.
+7. **The Sarvam key, the Google and GitHub secrets and the database address live only in `.env`** and in Render's settings.
 8. **Never look like an official Sarvam product**, and never claim to be the first.
 
 ## Decisions
@@ -180,10 +184,15 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Remembering asks twice** (28 Dec, the user's words: "just ask me first"): after the PDF, before saving, and on the next form, before filling. "Forget them" is on the form page, and logging out forgets too, for shared computers.
 - **Only blanks that are plainly the person's own are remembered** (`ownBlanks`). In Indian scripts only the bare word counts, since "father's phone" is written in too many ways to list. A phone must look like a phone (`mayRemember`), so an Aadhaar number typed there is never kept. Another name on the form drops the old phone and address (`merged`).
 - **Questions sound like family by default, formal is a choice** (`SPOKEN`, `atHome`). A "short" email style was tried and dropped: it read the same as today's emails.
+- **A login ends after 30 minutes without use, after 12 hours at the latest, and usually with the browser** (29 Dec, asked for by the user). The server decides, `idle.js` only shows it. Any use in one tab counts for all, and talking counts. On the form and email pages the work stays and only the copies stop. The remembered name, phone and address stay too, or signed-in people could never use them. Pressing Log out still forgets them.
+- **No encryption of our own on top of HTTPS.** HTTPS already is RSA or ECDSA with AES. A second layer in the page would come from the same server, so it would protect nothing more.
+- **Accounts are never joined by email address or name.** Google, GitHub and an ID each make their own, or someone could walk into another person's account.
+- **Passwords:** 10 characters or more, no phone numbers or birthdays, kept as scrypt hashes, 10 wrong tries for an ID and then 15 minutes of waiting. An unknown ID and a wrong password get the same answer. There is no reset, because the app cannot send email, and the page says so.
+- **GitHub is asked for nothing but who they are,** so the email address is there only if they made it public.
 - **Google's server flow, not its button script.** No outside script runs on our pages, so the CSP stays as it was.
 - **Saved emails say "Opened in Gmail", never "Sent".** The app cannot see whether Send was pressed.
 - **Prices are ideas, nothing is charged.** Measured on 27 Dec with nothing cached: an email about ₹0.06 of models, a form ₹0.79. With talking and GST, about ₹0.36 and ₹2.32. Limits per plan are not built.
-- **Hosted on Render's free plan in Singapore.** Every push to `main` goes live by itself. Settings live in Render, not in the repo: `SARVAM_API_KEY`, `TRUST_PROXY=1`, `MAX_TALKS_PER_DAY=60`, `MAX_FORMS_PER_DAY=40`, and for accounts `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+- **Hosted on Render's free plan in Singapore.** Every push to `main` goes live by itself. Settings live in Render, not in the repo: `SARVAM_API_KEY`, `TRUST_PROXY=1`, `MAX_TALKS_PER_DAY=60`, `MAX_FORMS_PER_DAY=40`, and for accounts `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`.
 - **The front page also has its own free Render static site, https://halfsaid.onrender.com, which never sleeps. That is the link to share.** Build command `node scripts/build-front.js`, publish folder `front`. It wakes the app while people read. A button pressed too soon opens a waiting page, which goes on to the app by itself.
 - **The app does not ping itself to stay awake.** Render's acceptable use policy bans getting around usage limits, and staying awake all month would use 744 of the 750 free hours that all the user's Render apps share.
 
@@ -191,6 +200,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 
 - **Render's free plan sleeps after 15 quiet minutes**, takes up to a minute to wake (14.5 s the one time it was timed), and waking or deploying sets the daily limits back to zero, because they are counted in memory.
 - **A Render update can hang, and the app is down while it does.** On 27 Dec it sat at "Deploying..." for 7 minutes, before running any of our code. Cancelling it and choosing Manual Deploy, "Deploy latest commit" fixed it in 33 s. So after every push, check that the app itself answers, not only the front page.
+- **Wrong passwords are counted in memory,** so a deploy or a sleep forgets them. Fine for one server.
 - **After "New email" the papers are numbered from 1 again,** so `keepCopy` puts `desk.round` in the key. Without it, the next email replaced the last one in the account.
 - **A number said in an email is saved with it.** Only forms leave out ID, bank and card numbers, so never promise it for emails.
 - **The tokens on the account page are a little low.** A reading cut short by a newer one never says how many it used.

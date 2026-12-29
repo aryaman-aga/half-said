@@ -4,8 +4,8 @@ const ADDRESSES = 'half-said.addresses';
 const ME = 'half-said.me';
 const NOTES = 'half-said.notes';
 const DETAILS = 'half-said.details';
-const recall = (key) => { try { return localStorage.getItem(key); } catch { return null; } }; // private windows may refuse
-const keep = (key, value) => { try { localStorage.setItem(key, value); } catch { /* it still works until the page closes */ } };
+export const recall = (key) => { try { return localStorage.getItem(key); } catch { return null; } }; // private windows may refuse
+export const keep = (key, value) => { try { localStorage.setItem(key, value); } catch { /* it still works until the page closes */ } };
 const nameKey = (name) => name.trim().toLowerCase();
 
 let socket;
