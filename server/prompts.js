@@ -32,7 +32,7 @@ const SAYING = `(?:\\s+${WORD}){0,4}\\s+(?:ki|कि|that)(?!\\S)`; // what foll
 const SENDS_THIS = new RegExp(`(?<!\\S)(?:(?:${THIS}|${THIS_OR_NOUN})(?:\\s+${WORD}){1,4}?\\s+(?:ko|को)(?:\\s+${WORD}){0,2}\\s+${SEND}`
   + `|\\S+\\s+(?:ko|को)\\s+(?:${THIS}|yeh?|yah|यह|ये)\\s+${SEND}|${SEND}\\s+this\\s+to\\s+\\S+)(?!${SAYING})`, 'giu');
 const IN_A_MESSAGE = new RegExp(`${SEND}${SAYING}[^.!?।]*$`, 'iu');
-const ASKS_TO_WRITE = new RegExp(`${SEND}${SAYING}|\\b(?:likh|bata|bol|kah|keh|pu?oo?chh?|un ?se|un ?ko|tell|ask|inform|write|say|about)|लिख|बता|बोल|कह|पूछ|उनसे|उनको|उन्हें`, 'iu');
+const ASKS_TO_WRITE = new RegExp(`${SEND}${SAYING}|\\b(?:likh|bata|bol|kah(?!ii?n|aa?n)|keh|pu?oo?chh?|un ?se|un ?ko|tell|ask|inform|write|say|about)|लिख|बता|बोल|कह(?!ीं|ा[ँं])|पूछ|उनसे|उनको|उन्हें`, 'iu');
 /** With a form on the desk, "usko dhool se allergy hai" is an answer. The real model sometimes makes it the message of the email. */
 export const asksToWrite = (words) => ASKS_TO_WRITE.test(words);
 const ONLY_SENDS = new RegExp(`^${THIS}(?:$|\\s(?:.*\\s)?${SEND})`, 'iu');
@@ -211,7 +211,7 @@ const FORMALLY = 'a short, polite spoken question that asks for it, in LANGUAGE.
 const naming = (question) => `The picture is a blank paper form. Each empty place to fill has a red number drawn on it. For every number, say what belongs there. One line per number, in this shape and nothing else:
 number | label | kind | letters | required | question
 
-label: a short name for the blank, taken from the print next to it. For a tick square, the option it stands for, with its question, such as "Gender: Female".
+label: a short name for the blank, taken from the print next to it. For a tick square, the option it stands for, with its question, such as "Gender: Female". For a cell of a table, the heading of its column and the row it is in, counted from the top, such as "Quantity, row 2".
 kind: one of
   name (a person's name), text, date, number (phone, pin code, amount, count), tick (a square to tick),
   id (Aadhaar, PAN, passport, bank account, card or other identity number),
@@ -242,8 +242,9 @@ export function parseNames(text, drawn) {
   const named = new Map();
   const isTick = new Set(drawn.filter((b) => b.type === 'tick').map((b) => b.n)); // the shape is certain, the model is not
   for (const line of text.split('\n')) {
-    const [n, label, kind, letters, required, ask] = line.split('|').map((s) => s.trim());
+    let [n, label, kind, letters, required, ask] = line.split('|').map((s) => s.trim());
     if (!/^\d+$/.test(n) || !label) continue;
+    if (!isTick.has(Number(n)) && /, row \d+$/i.test(label) && /^tick$/i.test(kind)) kind = 'text'; // "Shipped, row 1" is a cell of a table, not a choice
     named.set(Number(n), {
       label: label.slice(0, 80),
       kind: isTick.has(Number(n)) && !/^(office|sign|photo)$/i.test(kind) ? 'tick' : KINDS.includes(kind?.toLowerCase()) ? kind.toLowerCase() : 'text',

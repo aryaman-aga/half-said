@@ -2,6 +2,7 @@
 // Sizes are fractions of the page width, so any resolution works. On A4, 0.01 is about 2 mm.
 
 const MOST = 90;
+const TABLE_ROWS = 6; // of a table too long to number whole
 
 /** Ink is whatever is clearly darker than its own surroundings, so shadows do not count. In the map, 1 is ink and 2 is grey print too pale to be sure of. */
 function inkOf(grey, w, h) {
@@ -152,6 +153,31 @@ function level({ tip: [a, b, c, d], x, w }) {
 
 const isLike = (a, b, by = 0.25) => Math.abs(a - b) <= by * Math.max(a, b);
 
+/** True for the hole of a letter such as O or Q: the rest of the word is close beside it, and as tall as the letter. */
+function isLetter(ink, w, c, others = []) {
+  const middle = Math.round(c.y + c.h / 2) * w;
+  const gap = Math.max(4, Math.round(0.2 * c.w));
+  let left = c.x - 1;
+  while (left > 0 && ink[middle + left]) left--;
+  if (inkIn(ink, w, { x: left - gap, y: c.y, w: gap, h: c.h }).count) return true;
+  let from = c.x + c.w;
+  while (from < w && ink[middle + from]) from++;
+  if (!inkIn(ink, w, { x: from + 1, y: c.y, w: gap, h: c.h }).count) return false;
+  const band = { y: Math.round(c.y - 0.2 * c.h), h: Math.round(1.4 * c.h) };
+  let to = from + 1;
+  for (let free = 0; to < w && free < c.w && !others.some((o) => o !== c && to >= o.x - gap && to < o.x + o.w && Math.abs(o.y - c.y) < c.h); to++) free = inkIn(ink, w, { ...band, x: to, w: 1 }).count ? 0 : free + 1;
+  const word = inkIn(ink, w, { ...band, x: from + 1, w: to - from - 1 });
+  return word.bottom - word.top >= 1.1 * c.h;
+}
+
+/** Round places to tick. A thin circle has no straight run of ink, so it is found as a round patch of paper with ink all around. */
+function ringsIn(ink, w, h, u) {
+  const round = areas(ink.map((v) => (v ? 0 : 1)), w, h).filter((a) => a.w >= u(0.012) && a.w <= u(0.04) && isLike(a.w, a.h, 0.12) && Math.abs(a.size / (a.w * a.h) - Math.PI / 4) < 0.09);
+  const isThin = (c) => [[c.x - 1, -1], [c.x + c.w, 1]].every(([x, step]) => { let i = 0; while (ink[Math.round(c.y + c.h / 2) * w + x + i * step]) i++; return i <= Math.max(u(0.004), 0.2 * c.w); }); // unlike the letters of a title
+  const rings = round.filter((c) => isThin(c) && !isLetter(ink, w, c, round));
+  return rings.length > 1 ? rings : []; // a choice has at least two
+}
+
 export function findBlanks(grey, w, h) {
   const u = (part) => Math.max(1, Math.round(w * part));
   const all = inkOf(grey, w, h);
@@ -171,8 +197,11 @@ export function findBlanks(grey, w, h) {
       open[p] = open[p - 1] = open[p + 1] = open[p - w] = open[p + w] = 0; // a little thicker, to close small gaps in the print
     }
   }
-  const closed = areas(open, w, h).filter((a) => a.x > 0 && a.y > 0 && a.x + a.w < w && a.y + a.h < h
-    && a.w >= u(0.008) && a.h >= u(0.008) && isFourSided(a));
+  const shut = areas(open, w, h).filter((a) => a.x > 0 && a.y > 0 && a.x + a.w < w && a.y + a.h < h
+    && a.w >= u(0.0062) && a.h >= u(0.0062) && isFourSided(a));
+  const isTiny = (a) => a.w < u(0.008) || a.h < u(0.008); // as small as the holes of letters, so only three in a row count
+  const tiny = shut.filter((a) => isTiny(a) && isLike(a.w, a.h, 0.3) && !isLetter(ink, w, inset(a, -2)));
+  const closed = shut.filter((a) => !isTiny(a) || (tiny.includes(a) && tiny.filter((b) => Math.abs(a.y - b.y) <= u(0.006) && isLike(a.w, b.w, 0.3)).length > 2));
   const isPaper = ({ x, y, w: bw, h: bh }) => { // and the paper around it too: white letters on a dark band hold no squares
     const look = (by) => {
       const got = { sum: 0, n: 0, most: 0 };
@@ -197,6 +226,7 @@ export function findBlanks(grey, w, h) {
 
   const isSmall = (c) => c.w <= u(0.056) && c.h <= u(0.056) && c.w / c.h > 0.4 && c.w / c.h < (c.w <= u(0.03) ? 2.1 : 1.7);
   const isIn = (c, cell) => c.x >= cell.x - 5 && c.y >= cell.y - 5 && c.x + c.w <= cell.x + cell.w + 5 && c.y + c.h <= cell.y + cell.h + 5;
+  const rings = ringsIn(all, w, h, u).filter((r) => !grown.some((c) => !c.isRound && isSmall(c) && isIn(r, c))); // not the paper around a pale D in its square
 
   // A date often has pale letters in its squares, D D M M Y Y Y Y, so those with print inside may take part too.
   const printed = new Set(labelled.map(({ cell }) => cell).filter(isSmall));
@@ -218,7 +248,7 @@ export function findBlanks(grey, w, h) {
   const blanks = [];
   for (const { cell, inside } of labelled) {
     if (cell.h > u(0.11)) continue; // a frame around part of the form
-    const squares = small.filter((c) => c !== cell && isIn(c, cell));
+    const squares = [...small, ...rings].filter((c) => c !== cell && isIn(c, cell));
     if (squares.length) { // "Email: ____ Mobile number: [][][]": the room between two questions
       const gap = cell.h <= u(0.045) && widest(inside, cell, squares);
       if (gap && gap.w >= u(0.12)) blanks.push({ ...gap, type: 'box' });
@@ -242,6 +272,8 @@ export function findBlanks(grey, w, h) {
       if (note.count && note.top - cell.y >= u(0.014) && end - x >= 0.25 * cell.w) blanks.push({ x, y: cell.y, w: end - x, h: note.top - cell.y, type: 'box' });
     }
   }
+
+  for (const { x, y, w: one, h: tallness } of rings) blanks.push({ x, y, w: one, h: tallness, type: 'tick' });
 
   // 2. Small equal cells side by side take one letter each. A small square alone is for ticking.
   const isLevel = (a, b) => Math.abs(a.y - b.y) <= u(0.006) && isLike(a.w, b.w) && isLike(a.h, b.h);
@@ -273,27 +305,47 @@ export function findBlanks(grey, w, h) {
     if (row.length >= 3 || (row.length === 2 && one <= u(0.025))) blanks.push({ x, y, w: row.at(-1).x + row.at(-1).w - x, h: tallness, type: 'comb', cells: row.length, at: row.map((c) => c.x) });
     else for (const c of row) if (!c.isRound && isLike(c.w, c.h, 0.52)) blanks.push({ x: c.x, y: c.y, w: c.w, h: c.h, type: 'tick' });
   }
-  for (const c of cells) if (!isSmall(c) && c.w >= u(0.035) && c.h >= u(0.014)) blanks.push({ x: c.x, y: c.y, w: c.w, h: c.h, type: 'box' });
+  const squares = blanks.filter((b) => b.type === 'tick' && b.w <= u(0.02) && !rings.some((r) => r.x === b.x && r.y === b.y));
+  if (squares.length === 1 && isLetter(ink, w, squares[0])) blanks.splice(blanks.indexOf(squares[0]), 1); // the one hole of a Q
+  const isUnder = (c, b) => Math.abs(c.y + c.h - b.y) < u(0.008) && Math.abs(c.x - b.x) < u(0.008) && isLike(c.w, b.w, 0.1);
+  /** The cell beside an outer one in a table without outer sides: as far as the lines above and below it both go on. */
+  const openCell = (c, step) => {
+    const middle = Math.round(c.y + c.h / 2) * w;
+    const edge = step > 0 ? c.x + c.w : c.x - 1;
+    let from = edge;
+    while (Math.abs(from - edge) < u(0.015) && ink[middle + from]) from += step;
+    const isDrawn = (x, y) => { for (let j = Math.max(0, y - 5); j <= Math.min(h - 1, y + 5); j++) if (across[j * w + x]) return true; return false; };
+    let to = from;
+    while (to > 0 && to < w - 1 && isDrawn(to, c.y) && isDrawn(to, c.y + c.h)) to += step;
+    const cell = { x: Math.min(from, to), y: c.y, w: Math.abs(to - from), h: c.h };
+    const isTaken = grown.some((g) => Math.min(g.x + g.w, cell.x + cell.w) - Math.max(g.x, cell.x) > 5 && Math.min(g.y + g.h, cell.y + cell.h) - Math.max(g.y, cell.y) > 5);
+    return cell.w >= u(0.035) && !isTaken && inkIn(print, w, inset(cell, 5)).count <= Math.min(0.004 * cell.w * cell.h, u(0.01) ** 2) && cell;
+  };
+  const wide = cells.filter((c) => !isSmall(c) && c.w >= u(0.035) && c.h >= u(0.014));
+  const inTable = wide.filter((c) => wide.some((b) => isUnder(c, b)) || wide.some((b) => isUnder(b, c)));
+  for (const { x, y, w: one, h: tallness } of [...wide, ...inTable.flatMap((c) => [openCell(c, -1), openCell(c, 1)]).filter(Boolean)]) blanks.push({ x, y, w: one, h: tallness, type: 'box' });
 
   // 3. A drawn or dotted line is a place to write if there is free paper above it and nothing hangs from it.
   // The bar on top of a Hindi word is also a line, but its letters hang from it.
   const least = u(0.03);
   const upright = runs(ink, w, h, u(0.0055) + 1, true);
+  const stems = upright.map((v, p) => (v && !across[p - w] && !across[p] && !across[p + w] ? 1 : 0)); // not the thicker parts of a line
   const thin = ink.map((v, p) => (upright[p] ? 0 : v)); // no stems of letters, which look like dots where they stand
   const dotted = joinDots(thin, w, h, { gap: u(0.011), least });
   const lines = new Uint8Array(w * h);
-  for (let p = 0; p < lines.length; p++) lines[p] = across[p] | dotted[p];
+  for (let p = 0; p < lines.length; p++) lines[p] = (across[p] && !sides[p]) | dotted[p]; // not a thick bar beside a line
   const hanging = ink.map((v, p) => (across[p] ? 0 : v)); // a second line close below hangs from nothing
   const inked = runs(ink, w, h, u(0.011), false);
   const beside = all.map((v, p) => (v && !lines[p] && !lines[p - w] && !lines[p + w] ? 1 : 0)); // print of any shade, without the line and its blurred rim
   const tall = u(0.024);
   const low = u(0.016); // the least room to write in, as tails hang down from the row above
   const lowest = u(0.012); // under another line, as in an address
+  const isLabelled = (line) => inkIn(ink, w, { x: line.x - u(0.03), y: line.y - lowest, w: u(0.04), h: lowest - 1 }).count > 0; // print right before it, on the same row
   for (const line of areas(lines, w, h, { wide: u(0.008) })) {
     if (line.w < least || line.h > u(0.006) + 0.05 * line.w) continue;
     if (line.y < u(0.015) || line.y + line.h > h - u(0.015)) continue; // the edge of the paper
-    const isEdge = grown.some((c) => (Math.abs(line.y - c.y) < u(0.012) || Math.abs(line.y - c.y - c.h) < u(0.012)) && Math.min(line.x + line.w, c.x + c.w) - Math.max(line.x, c.x) > 0.5 * Math.min(line.w, c.w));
-    if (isEdge) continue;
+    const shared = (edge) => grown.reduce((sum, c) => (Math.abs(line.y - edge(c)) < u(0.012) ? sum + Math.max(0, Math.min(line.x + line.w, c.x + c.w) - Math.max(line.x, c.x)) : sum), 0);
+    if (Math.max(shared((c) => c.y), shared((c) => c.y + c.h)) > 0.5 * line.w) continue; // the border of a box or of a row of cells
     const meets = (x) => { for (let y = line.y - 4; y < line.y + line.h + 4; y++) for (let i = Math.max(0, x - 4); i <= Math.min(w - 1, x + 4); i++) if (sides[y * w + i]) return true; return false; };
     const ends = meets(line.x) + meets(line.x + line.w - 1);
     let dark = 0;
@@ -312,7 +364,7 @@ export function findBlanks(grey, w, h) {
       if (here >= 0) { y = here; for (let j = here; j < line.y + line.h; j++) if (across[j * w + x]) { solid += strip; break; } }
       let bottom = y;
       while (bottom < h - 1 && bottom - y < u(0.006) && lines[bottom * w + x]) bottom++;
-      if (y - tall <= 0 || inkIn(upright, w, { x: x - strip, y: y - 2, w: 3 * strip, h: u(0.006) }).count
+      if (y - tall <= 0 || inkIn(stems, w, { x: x - strip, y: y - 2, w: 3 * strip, h: u(0.006) }).count
         || inkIn(ink, w, { x, y: y - lowest, w: strip, h: lowest - 1 }).count || inkIn(hanging, w, { x, y: y - low, w: strip, h: low - 1 }).count || inkIn(hanging, w, { x, y: bottom + 2, w: strip, h: u(0.005) }).count) {
         hasPrint = true;
         if (inkIn(ink, w, { x, y: y - u(0.005), w: strip, h: u(0.005) - 1 }).count) isCut = true; // print standing on the line, not a tail from above
@@ -327,7 +379,7 @@ export function findBlanks(grey, w, h) {
       else free.push({ x, end, y, size: strip, rim, drawn, thick });
       isCut = false;
     }
-    if (hasPrint && solid > 0.65 * w) continue; // the rule under a heading
+    if (hasPrint && solid > 0.65 * w && !(isLabelled(line) && free.some((part) => part.end - part.x > 0.6 * line.w))) continue; // the rule under a heading
     // Tiny print also looks like a row of dots, but it is thicker and has more print right above and below it.
     const sum = (key) => free.reduce((total, part) => total + part[key], 0);
     if (sum('drawn') < 0.5 * sum('size') && sum('rim') > 0.025 * strip * sum('size')) continue;
@@ -343,7 +395,10 @@ export function findBlanks(grey, w, h) {
 
   // 4. Reading order: rows from the top, each from the left.
   const rows = [];
-  for (const b of blanks.sort((a, c) => a.y + a.h / 2 - c.y - c.h / 2)) {
+  blanks.sort((a, c) => a.y + a.h / 2 - c.y - c.h / 2);
+  const depth = new Map(); // how far down its column of the table a cell is
+  for (const b of blanks) depth.set(b, 1 + (depth.get(blanks.find((a) => a.type === 'box' && b.type === 'box' && isUnder(a, b))) ?? 0));
+  for (const b of blanks.length > MOST ? blanks.filter((one) => depth.get(one) <= TABLE_ROWS) : blanks) {
     const middle = b.y + b.h / 2;
     const row = rows.at(-1);
     if (row && middle - row.middle < 0.5 * Math.min(b.h, row.h)) row.items.push(b);
@@ -360,4 +415,12 @@ export function cutOf(blanks) {
   const isFree = (y) => !blanks.some((b) => y > b.y - 3 && y < b.y + b.h + 3);
   for (let off = 0; off < middle; off++) for (const y of [middle - off, middle + off]) if (isFree(y) && blanks.some((b) => b.y > y)) return Math.round(y);
   return undefined;
+}
+
+/** The two pictures of a cut page. The print between them, such as the headings of a table, is in both. */
+export function halvesOf(blanks, cut, height) {
+  const isAbove = (b) => b.y + b.h / 2 <= cut;
+  const above = Math.max(...blanks.filter(isAbove).map((b) => b.y + b.h));
+  const below = Math.min(...blanks.filter((b) => !isAbove(b)).map((b) => b.y));
+  return below - above < 40 ? [[0, cut], [cut, height]] : [[0, below], [above, height]]; // less than a line of print apart: a few more pixels only upset Document AI
 }

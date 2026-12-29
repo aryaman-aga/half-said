@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { asksToWrite } from '../server/prompts.js';
 import { asksForMail, isClass, isNoise, looksLikeClass, namesId, saysNo, withoutQuestion } from '../server/answers.js';
 import { wrongLength } from '../public/ink.js';
 
@@ -96,4 +97,22 @@ test('only a blank for a school class is held to that shape', () => {
   for (const label of ['Class', 'Class and section', 'Std.', 'Grade applied for']) assert.ok(isClass(field(label)), label);
   for (const label of ['Class teacher', 'Class of vehicle', 'Last school and class', 'Address', 'Classification']) assert.ok(!isClass(field(label)), label);
   assert.ok(!isClass(field('Class', { letters: 'Devanagari' })) && !isClass(field('Class', { kind: 'tick' })) && !isClass({ n: 'who', ask: 'Who?' }));
+});
+
+test('"kahin" and "kahan", anywhere and where, do not ask for an email, though "kah" does', () => {
+  for (const said of ['Pakistan में कहीं भी काम कर सकता हूँ।', 'कहाँ रहते हैं', 'कहां से हो', 'kahin bhi kaam kar sakta hoon', 'kahan rehte ho']) {
+    assert.equal(asksForMail(said), false, said);
+    assert.equal(asksToWrite(said), false, said);
+  }
+  for (const said of ['रवि सर को कह दो कि मैं नहीं आऊँगा', 'Ravi sir ko kah do ki main nahi aaunga', 'उनसे कहिए कि देर होगी']) assert.ok(asksForMail(said) && asksToWrite(said), said);
+});
+
+test('someone\'s own email address is an answer for the form, not a request to write', () => {
+  for (const said of ['मेरा email amit@example.com है', 'मेरी ईमेल आईडी amit@example.com है', 'mera email id amit@example.com hai', 'My email is amit@example.com.', 'Email address amit@example.com', 'ईमेल एड्रेस amit@example.com']) assert.equal(asksForMail(said), false, said);
+  for (const said of ['मेरा email Ravi sir को भेज दो', 'Ravi sir का email address ravi@example.com है, उनको भेज दो', 'Email Ravi sir', 'ek email likho', 'send my email to Ravi']) assert.ok(asksForMail(said), said);
+});
+
+test('everyday words of a form do not ask for an email: "ship to", "applied for", a date with "ko"', () => {
+  for (const said of ['Ship to the same address.', 'Position applied for accountant', 'I want to pay by Visa', 'I have worked for two years', 'about five years', 'Let me see', 'जन्म 5 मार्च को हुआ', 'janm 5 march ko hua', 'सोमवार को', 'Friday ko', '15 तारीख को']) assert.equal(asksForMail(said), false, said);
+  for (const said of ['Send it to Ravi sir', 'This form to Priya ma\'am', 'To Ravi sir.', 'For Priya ma\'am', 'Let Ravi know', 'Yeh form Priya ma\'am ko', 'Uday ko', 'पवार सर को', 'पवार को', 'रवि सर को', 'मार्च में रवि को']) assert.ok(asksForMail(said), said);
 });

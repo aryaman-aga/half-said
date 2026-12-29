@@ -1315,6 +1315,14 @@ test('"Papa ka naam", half said, is nobody\'s name', async (t) => {
   assert.ok(!sent.some((m) => m.type === 'desk' && m.papers.form?.blanks[2]?.value.startsWith('Papa')));
 });
 
+test('a street address is nobody\'s name', async (t) => {
+  const { session, papers, until, sent } = await setup(t, { names: phones, read: () => 'form.1=Rahul Mehta\nform.2=22 Park Street, Denver' });
+  await session.form(PHONES);
+  session.say('Rahul Mehta, 22 Park Street, Denver.');
+  await until(() => sent.some((m) => m.type === 'words' && m.said));
+  assert.deepEqual(Object.entries(papers().form.blanks).map(([n, { value }]) => [n, value]), [['1', 'Rahul Mehta']]);
+});
+
 test('"आधार नंबर", a pause, then the digits: they go there, even if the model calls them a name', async (t) => {
   const { fake, session, value, until, sent } = await setup(t, { names: phones });
   await session.form(PHONES);

@@ -234,3 +234,9 @@ test('a letter in an Indian language is told so last, and an English one is aske
   assert.match(last({}), /WHAT TO SAY:\nநாளைக்கு வர முடியாது$/);
   assert.equal(last({ language: 'English' }), last({}));
 });
+
+test('a cell of a table is written in, not ticked, whatever the model calls it', () => {
+  const drawn = [{ n: 1, type: 'box' }, { n: 2, type: 'tick' }, { n: 3, type: 'line' }];
+  const names = parseNames("1 | Ship'd, row 1 | tick | Latin | no | -\n2 | Paid, row 1 | tick | Latin | no | -\n3 | Married | tick | Latin | no | -", drawn);
+  assert.deepEqual(names.map((f) => f.kind), ['text', 'tick', 'tick']);
+});

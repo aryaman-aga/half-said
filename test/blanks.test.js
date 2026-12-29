@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cutOf, findBlanks } from '../public/blanks.js';
+import { cutOf, findBlanks, halvesOf } from '../public/blanks.js';
 import { evenLight, unwarp } from '../public/page.js';
 
 const W = 1000;
@@ -17,6 +17,7 @@ function page() {
     line(x, y, w, t = 2) { fill(x, y, w, t); return kit; },
     dots(x, y, w) { for (let i = 0; i < w; i += 7) fill(x + i, y, 2, 2); return kit; },
     latin(x, y, letters) { for (let i = 0; i < letters; i++) { fill(x + i * 11, y, 2, 14); fill(x + i * 11, y + (i % 3) * 6, 7, 2); } return kit; },
+    ring(cx, cy, r, t = 2) { for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) { const d = Math.hypot(x - cx, y - cy); if (d <= r && d > r - t) fill(x, y, 1, 1); } return kit; },
     hindi(x, y, letters) { fill(x, y, letters * 13, 2); for (let i = 0; i < letters; i++) { fill(x + i * 13 + 8, y, 2, 15); fill(x + i * 13 + 2, y + 7, 7, 2); } return kit; },
     find: () => findBlanks(Uint8Array.from(px), W, H),
     map(change) { const old = px.slice(); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) px[y * W + x] = change(x, y, old); return kit; },
@@ -325,4 +326,66 @@ test('a crowded page is cut between two rows, about halfway, and never through a
 test('blanks side by side share a row, as on the page', () => {
   const found = page().box(60, 100, 200, 40).box(360, 103, 200, 40).box(660, 98, 200, 40).box(60, 300, 200, 40).box(60, 500, 200, 40).box(560, 500, 200, 40).find();
   assert.deepEqual(found.map((b) => [b.n, b.row]), [[1, 1], [2, 1], [3, 1], [4, 2], [5, 3], [6, 3]]);
+});
+
+test('round choices are for ticking, a round letter is not', () => {
+  const found = page().latin(60, 104, 5).ring(160, 111, 12).latin(178, 104, 4).ring(300, 111, 12).latin(316, 104, 5).ring(68, 211, 8).latin(80, 204, 9).ring(300, 211, 8).latin(312, 204, 9).find();
+  assert.deepEqual(found.map((b) => b.type), ['tick', 'tick']);
+  assert.ok(near(found[0].x, 150) && near(found[1].x, 290), JSON.stringify(found));
+});
+
+test('a cell with round choices in it is not one more blank', () => {
+  assert.deepEqual(page().box(60, 90, 600, 44).latin(72, 104, 5).ring(160, 111, 12).latin(178, 104, 3).ring(240, 111, 12).latin(258, 104, 3).find().map((b) => b.type), ['tick', 'tick']);
+});
+
+test('a long line right after its label is a place to write, not the rule under a heading', () => {
+  const p = page().line(66, 122, 760);
+  p.fill(50, 104, 12, 20);
+  assert.deepEqual(p.find().map((b) => b.type), ['line']);
+});
+
+test('a small box standing at the end of a line does not make the line its border', () => {
+  assert.deepEqual(page().latin(60, 126, 5).line(120, 138, 700).box(780, 100, 40, 40).find().map((b) => b.type).sort(), ['line', 'tick']);
+});
+
+test('a thick bar beside a line does not hide it', () => {
+  const p = page().latin(60, 126, 5).line(120, 138, 500);
+  p.fill(626, 60, 18, 200);
+  assert.deepEqual(p.find().map((b) => b.type), ['line']);
+});
+
+test('a long table gives its first rows, so what is under it is still found', () => {
+  const p = page();
+  for (let r = 0; r < 24; r++) for (let c = 0; c < 5; c++) p.box(60 + c * 160, 40 + r * 24, 162, 26);
+  const found = p.box(60, 640, 24, 24).latin(94, 644, 5).box(260, 640, 24, 24).latin(294, 644, 5).find();
+  assert.deepEqual(found.slice(-2).map((b) => b.type), ['tick', 'tick']);
+  assert.equal(found.length, 32);
+});
+
+test('tiny squares count when three or more stand in a row, as the holes of letters are no bigger', () => {
+  const p = page();
+  for (let i = 0; i < 4; i++) p.box(100 + i * 150, 100, 12, 12).latin(120 + i * 150, 99, 5);
+  assert.deepEqual(p.box(100, 200, 12, 12).latin(120, 199, 5).find().map((b) => [b.type, b.y < 150]), Array(4).fill(['tick', true]));
+});
+
+test('both halves of a cut page keep the print between them, such as the headings of a table', () => {
+  const blanks = [{ y: 40, h: 20 }, { y: 100, h: 20 }, { y: 200, h: 20 }, { y: 240, h: 20 }];
+  assert.deepEqual(halvesOf(blanks, 160, 400), [[0, 200], [120, 400]]);
+  assert.deepEqual(halvesOf(blanks, 230, 400), [[0, 230], [230, 400]], 'with no room for print between them, it is cut once');
+});
+
+test('a line that is thicker in one place is one place to write', () => {
+  const p = page().latin(60, 106, 5).line(120, 120, 500);
+  p.fill(300, 118, 40, 10);
+  p.fill(300, 117, 9, 1);
+  assert.deepEqual(p.find().map((b) => b.type), ['line']);
+});
+
+test('the outer columns of a table count, though they have no side of their own', () => {
+  const p = page();
+  for (let r = 0; r <= 4; r++) p.line(60, 100 + r * 30, 700);
+  p.fill(160, 100, 4, 122); p.fill(400, 100, 2, 122); p.fill(660, 100, 4, 122);
+  const found = p.find();
+  assert.deepEqual(found.map((b) => b.type), Array(16).fill('box'));
+  assert.ok(near(found[0].x, 60) && near(found[0].w, 100) && near(found[3].x, 664) && near(found[3].w, 96), JSON.stringify(found.slice(0, 4)));
 });

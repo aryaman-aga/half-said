@@ -9,6 +9,7 @@ import { greyOf, jpegOf, loadPhoto, numbered, straighten } from './page.js';
 import { think } from './umm.js';
 
 const $ = (selector) => document.querySelector(selector);
+const TOO_SMALL = 350; // pixels across the page. Print cannot be read below that
 const NEVER = { sign: 'You sign here by hand', photo: 'Paste the photo by hand', office: 'Leave this for the office' };
 
 let photo; // as taken
@@ -341,13 +342,14 @@ export function paintForm() {
     const names = toCheck().length;
     const needed = missing().map(nameOf);
     const empty = inState('empty').length;
+    const small = Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]) < TOO_SMALL ? 'This picture is very small, so some blanks may be missing or wrong. A bigger photo works better. ' : '';
     $('#form-note').textContent = isLocked('form') ? desk.stamped.form
-      : state === 'reading' ? `Reading ${blanks.length} blanks… You can start talking.`
+      : state === 'reading' ? `${small}Reading ${blanks.length} blanks… You can start talking.`
         : state === 'failed' ? `${isDown ? 'Sarvam is not answering just now' : 'This form could not be read'}, so talking cannot fill it. Tap a blank to type, or ${isDown ? 'try again in a minute' : 'use another form'}.`
           : isSkipping && needed.length ? `The form still asks for: ${needed.join(', ')}.`
             : names ? `${names} ${names === 1 ? 'answer' : 'answers'} to check, marked in red.`
               : needed.length && inState('filled').length ? `Still needed: ${needed.join(', ')}. Say it, or tap the blank to type.`
-              : empty ? `${empty} ${empty === 1 ? 'blank is' : 'blanks are'} empty. Say the answers, or tap one to type.` : 'Every blank is filled.';
+              : empty ? `${small}${empty} ${empty === 1 ? 'blank is' : 'blanks are'} empty. Say the answers, or tap one to type.` : 'Every blank is filled.';
     if (!needed.length) isSkipping = false;
   }
   paintDetails();

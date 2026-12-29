@@ -2,7 +2,7 @@
 import { PHONE } from '../public/ink.js';
 import { BLANKS, LETTERS, needed } from '../public/letters.js';
 import { apply, CALENDAR, dayOf, emptyDesk, goOn, isStillSaid, leftOut, MAIL_WORD, mark, openLetter, skipped, parseLine, setForm, squaresOf, steady, ticksIn } from './desk.js';
-import { asksForMail, isClass, isNoise, isOnlyRelation, isParent, isPassed, isUnspoken, looksLikeClass, namesBlank, namesId, saysNo, speaksOf, withoutQuestion } from './answers.js';
+import { asksForMail, isAddress, isClass, isNoise, isOnlyRelation, isParent, isPassed, isUnspoken, looksLikeClass, namesBlank, namesId, saysNo, speaksOf, withoutQuestion } from './answers.js';
 import { asHeard, closing, inEnglish, isMyself, isPronoun, latin, plain, speaking, withoutAsking } from './names.js';
 import { fillPrompt, parseFill } from './fill.js';
 import { letterPrompt, parseLetter } from './letter.js';
@@ -310,7 +310,7 @@ export class Session {
         if (change.value && isBorrowed(change.value, `${this.#before} ${words}`)) return;
         change = asHeard(change, { desk: this.#base, words });
         if (change.id === 'form') {
-          if (isOnlyRelation(change.value) && form?.fields.some((f) => f.kind === 'name' && String(f.n) === change.blank)) return;
+          if ((isOnlyRelation(change.value) || isAddress(change.value)) && form?.fields.some((f) => f.kind === 'name' && String(f.n) === change.blank)) return;
           const given = change;
           change = this.#fitting(change, words, changes);
           isMoved ||= change !== given;

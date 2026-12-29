@@ -1,4 +1,5 @@
 // Straightens a photographed page. `unwarp` is pure, the rest needs a browser.
+import { halvesOf } from './blanks.js';
 
 /** Solves the eight numbers that carry the unit square onto four corners (Gaussian elimination). */
 function homography(corners, w, h) {
@@ -127,7 +128,7 @@ export function numbered(page, blanks, cut = page.height) {
     context.fillText(tag, left, y + h / 2 + 1);
   }
   if (cut === page.height) return [copy];
-  return [[0, cut], [cut, page.height]].map(([from, to]) => {
+  return halvesOf(blanks, cut, page.height).map(([from, to]) => {
     const half = canvasOf(page.width, to - from);
     half.getContext('2d').drawImage(copy, 0, -from);
     return half;

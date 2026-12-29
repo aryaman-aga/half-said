@@ -23,9 +23,11 @@ const REQUEST = anyOf(`मेल மெயில் மின்னஞ்சல�
   व्हाट्सएप வாட்ஸ் வாட்சப் भेज पाठव அனுப்ப அனுப்பு పంప ಕಳುಹಿಸ ಕಳಿಸ അയ[യക]്?ക পাঠা મોકલ ପଠା ਭੇਜ
   लिख लिह सांग(?!ली) எழுது சொல்ல సొల్ల చెప్ప రాయండి రాయాలి రాయవ రాసి ಹೇಳ ಬರೆ പറയ എഴുത বলে বলো বলু লিখ লেখ(?!া) કહે કહો લખ(?![મન]) କୁହ ଲେଖ(?!ା) ਦੱਸ ਕਹਿ ਲਿਖ
   पुछ विचारा कळव தெரிவி கேளு கேட்க அறிவி తెలియజే అడగ అడుగ ತಿಳಿಸ ಕೇಳಿ അറിയിക്ക ചോദിക്ക জানাও জানান জানাবে জানিয়ে জিজ্ঞ જણાવ પૂછ ଜଣାନ୍ତୁ ଜଣାଇ ଜଣାଅ ପଚାର ਘੱਲ ਪੁੱਛ`);
-const REQUEST_IN_ENGLISH_LETTERS = /\b(?:e-?)?mail|\b(?:message|whats ?app|send|forward|tell|ask|inform|write|say|about|let|dear|ko|to|for)\b|\b(?:(?:bhej|likh|p(?:u|oo?)c?chh?|un ?se|un ?ko)\w{0,4}|(?:bata|bol|kah|keh)(?:o|na|do|dena|de|di|ke|iye|iyega|dijiye|ye|yein)?)\b|(?:^|\s)(?:को(?![\p{L}\p{M}])|बता|बोल|कह|पूछ|उनसे|उनको|उन्हें)/iu;
-/** With a form on the desk, a name alone is an answer. "Ajith", half heard, once started an email to Aj. */
-export const asksForMail = (words) => REQUEST.test(words) || REQUEST_IN_ENGLISH_LETTERS.test(words);
+const DAY = '(?:\\d|jan(?:uary)?|feb(?:ruary)?|march|april|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|(?:sun|mon|tues|wednes|thurs|fri|satur|birth)day|tarikh|tareekh|जनवरी|फ़?रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|अक्टूबर|नवंबर|दिसंबर|(?:सोम|मंगल|बुध|गुरु|शुक्र|शनि|रवि)वार|तारीख|दिन)'; // "5 March ko" is when, "Priya ko" is who
+const REQUEST_IN_ENGLISH_LETTERS = new RegExp(`\\b(?:e-?)?mail|\\b(?:message|whats ?app|send|forward|tell|ask|inform|write|say|dear)\\b|\\blet (?!me\\b|us\\b)|(?:^|[.,!?।]\\s*|\\b(?:it|this|that|form|letter)\\s+)(?:to|for)\\b|(?<!${DAY}\\s)\\bko\\b|\\b(?:(?:bhej|likh|p(?:u|oo?)c?chh?|un ?se|un ?ko)\\w{0,4}|(?:bata|bol|kah|keh)(?:o|na|do|dena|de|di|ke|iye|iyega|dijiye|ye|yein)?)\\b|(?<!${DAY})(?:^|\\s)को(?![\\p{L}\\p{M}])|(?:^|\\s)(?:बता|बोल|कह(?!ीं|ा[ँं])|पूछ|उनसे|उनको|उन्हें)`, 'iu');
+const OWN_ADDRESS = /(?:मेरा|मेरी|\bmera|\bmeri|\bmy)\s+(?:e-?|ई-?)?(?:mail|मेल)(?:s|\s+(?:id|address|आई-?डी|[एऐ]ड्रेस|पता))?|(?:\be-?|ई-?)?(?:mail|मेल)\s+(?:id|address|आई-?डी|[एऐ]ड्रेस|पता)/giu;
+/** With a form on the desk, a name alone is an answer. "Ajith", half heard, once started an email to Aj. So is "mera email amit@example.com hai". */
+export const asksForMail = (words) => { const rest = words.replace(OWN_ADDRESS, ' '); return REQUEST.test(rest) || REQUEST_IN_ENGLISH_LETTERS.test(rest); };
 
 const NO = wordOf(`nahi nahin nhi no not sorry instead wait ruko नहीं नही रुको नाही இல்லை இல்ல కాదు లేదు ಅಲ್ಲ ಇಲ್ಲ അല്ല ഇല്ല না ના ਨਹੀਂ ਨਾ ନା ନାହିଁ`);
 /** "No, Priya ma'am" moves an email that is already there. It starts none. */
@@ -58,6 +60,9 @@ export const speaksOf = (label, words) => (isParent(label) ? !isUnspoken(label, 
 const RELATION = wordOf(`${FATHER} ${MOTHER} father's mother's name naam नाम नाव பெயர் పేరు ಹೆಸರು പേര് নাম નામ ନାମ ਨਾਮ ਨਾਂ`);
 /** "Papa ka naam", before the name itself has come. The real model writes it down as the name. */
 export const isOnlyRelation = (value) => !/\d/.test(value) && value.split(/[\s.,]+/).filter(Boolean).every((word) => RELATION.test(word) || GENERIC.test(word));
+
+/** "22 Park Street" is where someone lives. The real model puts it in the next empty name. */
+export const isAddress = (value) => /^\d{1,4}[\s,/-]+\p{L}/u.test(value);
 
 const HUM = /^(?:h*m{2,}|hm+|u+[hm]+|a+h+|e+[hr]+m*|o+h+|(?:ह्|हु|हू|उ|ऊ|ह)?(?:म्)+म?|ह[ूु]?म्म?)$/;
 /** "Hmm" is no answer. The real model made it the address, and once a father's name. */
