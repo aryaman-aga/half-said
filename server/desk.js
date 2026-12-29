@@ -268,9 +268,11 @@ export function skipped(base, changes, words, isSigned) {
   return letter && !base.papers.form && closing(words).said && changes.every(isKnown) ? letter : undefined;
 }
 
-/** The last reading's changes that this one left out of a paper it goes on with. The real model often repeats only what is new. */
-export const leftOut = (base, last, changes) => last.filter((old) => old.blank && !base.papers[old.id]
-  && changes.some((c) => c.id === old.id) && !changes.some((c) => c.id === old.id && c.blank === old.blank));
+/** The last reading's changes that this one left out of a paper it goes on with. The real model often repeats only what is new.
+ *  On a form a name goes on too, while the words still hold it and it is given to nobody else. "Arjun Menon" was lost that way 3 times in 3. */
+export const leftOut = (base, last, changes, words = '') => last.filter((old) => old.blank && !changes.some((c) => c.id === old.id && c.blank === old.blank) && (old.id === 'form'
+  ? base.papers.form?.fields.some((f) => f.kind === 'name' && String(f.n) === old.blank) && isStillSaid(old.value, words) && !changes.some((c) => c.value && isStillSaid(old.value, c.value))
+  : !base.papers[old.id] && changes.some((c) => c.id === old.id)));
 
 /** Whether the words still hold a message read from them earlier. Saaras changes its mind, and "machhli ek email" was never said. */
 export function isStillSaid(message, words) {

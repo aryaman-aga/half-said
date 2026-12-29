@@ -2,6 +2,7 @@
 import { openSound } from './audio.js';
 import { paint, showKept } from './cards.js';
 import { connect, desk, isTyped, localDay, onChange, refresh, sendSound, tell } from './desk.js';
+import { EXAMPLES } from './examples.js';
 import { isEmpty } from './filled.js';
 import { formNews, hasForm, isFormReady, paintForm, startForm } from './form.js';
 import { isAt, isLetterReady, isSampleLetter, letterNews, startLetter } from './letter.js';
@@ -13,25 +14,21 @@ const PAGES = {
   form: {
     title: 'Say the answers',
     help: 'Then say who should get the form. For example:',
-    example: "Aarav Sharma, class five, nahi, six. Papa ka naam Rakesh Sharma. Yeh form Ravi sir ko email kar do, no wait, Priya ma'am ko. Aur Friday ko picnic calendar mein daal do.",
   },
   email: {
     title: 'Write an email',
     fresh: 'New email',
     help: 'Say who it is for and what it should say. For example:',
-    example: "Ravi sir ko email kar do ki main kal nahi aa paungi, no wait, Priya ma'am ko.",
   },
   date: {
     title: 'Add a date',
     fresh: 'New date',
     help: 'Say what it is and which day. For example:',
-    example: 'Friday ko picnic calendar mein daal do.',
   },
   reply: {
     title: 'Say your answer',
     fresh: 'Another letter',
     help: 'In your own words, in any order. For example:',
-    example: 'Discharge summary kal tak bhej dungi, nahi, parso tak. Cancelled cheque is email ke saath hai. Regards, Meera Sharma.',
   },
 };
 const TYPING_REST_MS = 15_000;
@@ -168,8 +165,14 @@ function finishTyping() {
   $('#typed').value = '';
 }
 
+const example = () => (EXAMPLES[$('#language').value] ?? EXAMPLES['hi-IN'])[page];
+function showExample() {
+  const { value } = $('#language');
+  Object.assign($('#hint-example'), { textContent: example(), lang: { 'hi-IN': 'hi-Latn', 'od-IN': 'or' }[value] ?? value.slice(0, 2) });
+}
+
 function typeForMe() {
-  const words = (chosen() ? LETTERS[chosen().type] : PAGES[page]).example.split(' ');
+  const words = (chosen() ? LETTERS[chosen().type].example : example()).split(' ');
   $('#typed').value = '';
   join(true);
   demo = setInterval(() => {
@@ -245,7 +248,9 @@ new ResizeObserver(([{ target }]) => document.documentElement.style.setProperty(
 onChange(paint);
 onChange(paintForm);
 onChange(show);
-for (const part of ['title', 'help', 'example']) $(`#hint-${part}`).textContent = PAGES[page][part];
+for (const part of ['title', 'help']) $(`#hint-${part}`).textContent = PAGES[page][part];
+showExample();
+$('#language').onchange = showExample;
 startForm();
 startLetter();
 showKept();

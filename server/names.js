@@ -10,7 +10,8 @@ const SIGNS = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ
 /** Hindi letters in English ones, near enough to compare or to correct a name by: चौबे gives chaube. The other Indian scripts keep
  *  the same letters in the same order, so they are read as if they were Hindi ones. */
 export function latin(text) {
-  const hindi = text.normalize('NFD').replace(/[\u0980-\u0d7f]/g, (c) => CHILLU[c] ?? String.fromCharCode(0x900 + (c.charCodeAt(0) & 0x7f)));
+  const hindi = text.normalize('NFD').replace(/(?<![சஞ]்)ச(?!்ச)/g, 'ஸ') // Tamil has one letter for s and ch: Suresh, not Churesh
+    .replace(/[\u0980-\u0d7f]/g, (c) => CHILLU[c] ?? String.fromCharCode(0x900 + (c.charCodeAt(0) & 0x7f))).replace(/[\u0946\u0947]\u093e/g, '\u094b'); // NFD splits their "o" into e and a
   const letters = [...hindi.replace(/ज्ञ/g, 'ग्य')];
   let out = '';
   letters.forEach((letter, i) => {

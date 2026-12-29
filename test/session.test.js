@@ -1046,8 +1046,8 @@ test('a number is nobody to write to', async (t) => {
 const PHONES = { marked: FORM.marked, blanks: [1, 2, 3, 4].map((n) => ({ n, type: 'box' })) };
 const phones = () => "1 | Name of student | name | Latin | yes | What is the name?\n2 | Father's name | name | Latin | no | தந்தையின் பெயர் என்ன?\n3 | Emergency phone | number | Latin | no | அவசர தொலைபேசி எண் என்ன?\n4 | Aadhaar number | id | Latin | no | -";
 /** A voice talk with a form on the desk, up to the first question the app asks aloud. */
-async function asked(t, { typed = [], read }) {
-  const all = await setup(t, { names: phones });
+async function asked(t, { typed = [], read, names: named = phones }) {
+  const all = await setup(t, { names: named });
   const { fake, session, sent, papers, until } = all;
   await session.stop();
   session.talk({ today: '2026-12-24', language: 'ta-IN' });
@@ -1364,4 +1364,172 @@ test('taking back the note about a number never wipes the question that came aft
   const question = line(sent);
   session.hand('form', '4');
   assert.equal(line(sent), question);
+});
+
+const school = () => "1 | Name of student | name | Latin | yes | பேரு என்ன?\n2 | Class and section | text | Latin | yes | எந்த கிளாஸ், எந்த செக்ஷன்?\n3 | Father's name | name | Latin | no | அப்பா பேரு என்ன?\n4 | Address | text | Latin | no | அட்ரஸ் என்ன?";
+const askedFor = (sent) => sent.filter((m) => m.type === 'ask').map((m) => m.n);
+/** As the real model did: a town goes to the address once the question is gone, and to the class while it waits. */
+const townOrClass = (prompt) => {
+  const words = newWords(prompt);
+  if (/தென்காசி/.test(words)) return /QUESTION JUST ASKED/.test(prompt) ? 'form.2=தென்காசி' : 'form.4=தென்காசி';
+  return /10 C/.test(words) ? `form.2=10 C${/Rajesh/.test(words) ? '\nform.3=Rajesh' : ''}` : 'none';
+};
+
+test('"ten C" heard as the town of Thenkasi goes nowhere, and the class is asked for again', async (t) => {
+  const { fake, rest, sent, until } = await asked(t, { names: school, read: townOrClass });
+  assert.deepEqual(askedFor(sent), [2]);
+  fake.final('தென்காசி.');
+  await until(() => askedFor(sent).length === 2, 'the same question again');
+  assert.deepEqual(askedFor(sent), [2, 2]);
+  assert.ok(!sent.some((m) => m.type === 'desk' && JSON.stringify(m.papers).includes('தென்காசி')), 'it never showed');
+  fake.final('10 C.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar', 2: '10 C' });
+  assert.deepEqual(askedFor(sent), [2, 2, 3]);
+});
+
+test('a town written on the address instead of the class goes nowhere either', async (t) => {
+  const { fake, rest, sent } = await asked(t, { names: school, read: () => 'form.4=Thenkasi' });
+  fake.final('தென்காசி.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar' });
+  assert.deepEqual(askedFor(sent).slice(0, 2), [2, 2]);
+});
+
+test('a stray sound does not end the question about the class', async (t) => {
+  const { fake, rest, reads } = await asked(t, { names: school, read: townOrClass });
+  fake.final('அது வந்து.');
+  await wait(80); // settled, and not asked again yet
+  fake.final('தென்காசி.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar' });
+  assert.match(reads().find((r) => /தென்காசி/.test(newWords(r.prompt))).prompt, /QUESTION JUST ASKED/);
+});
+
+test('the class is asked for three times at most, and not again after "later"', async (t) => {
+  const { fake, sent, until } = await asked(t, { names: school, read: townOrClass });
+  for (const times of [2, 3]) {
+    fake.final('தென்காசி.');
+    await until(() => askedFor(sent).length === times, `question ${times}`);
+  }
+  fake.final('தென்காசி.');
+  await until(() => askedFor(sent).length === 4, 'the next question');
+  assert.deepEqual(askedFor(sent), [2, 2, 2, 3]);
+  const other = await asked(t, { names: school, read: () => 'none' });
+  other.fake.final('அப்புறம் சொல்றேன்.');
+  await other.until(() => askedFor(other.sent).length === 2, 'the next question');
+  assert.deepEqual(askedFor(other.sent), [2, 3]);
+});
+
+test('more than the class can be said when the class is asked for', async (t) => {
+  const { fake, rest } = await asked(t, { names: school, read: townOrClass });
+  fake.final('10 C, Rajesh.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar', 2: '10 C', 3: 'Rajesh' });
+});
+
+test('an answer to another blank they speak of is kept, and the class is still asked for', async (t) => {
+  const { fake, rest, sent } = await asked(t, { names: school, read: () => 'form.3=Rajesh\nform.4=Gandhi Nagar' });
+  fake.final('அப்பா பேரு Rajesh, Gandhi Nagar.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar', 3: 'Rajesh', 4: 'Gandhi Nagar' });
+  assert.deepEqual(askedFor(sent).slice(0, 2), [2, 2]);
+});
+
+/** A voice talk with an empty form, before anyone has said a word. */
+async function silent(t, named, read) {
+  const all = await setup(t, { names: named });
+  await all.session.stop();
+  all.session.talk({ today: '2026-12-24', language: 'ta-IN' });
+  await all.until(() => all.fake.listeners.length === 1);
+  all.fake.read = read;
+  await all.session.form(PHONES);
+  return all;
+}
+
+test('the name is asked for first, before anything has been said', async (t) => {
+  const { fake, sent, papers, until } = await silent(t, school, () => 'form.3=Arun Kumar'); // the real model chose the father, 3 times in 3
+  await until(() => sent.some((m) => m.type === 'ask'), 'the first question');
+  assert.deepEqual(askedFor(sent), [1]);
+  fake.final('Arun Kumar.');
+  await until(() => Object.values(papers().form.blanks)[0]?.stage === 'ink', 'an answer');
+  assert.deepEqual(Object.keys(papers().form.blanks), ['1']);
+  await until(() => askedFor(sent).length === 2, 'the next question');
+  assert.deepEqual(askedFor(sent), [1, 2]);
+});
+
+test('the name comes first even when it is not the first blank on the paper', async (t) => {
+  const { sent, until } = await silent(t, () => "1 | Admission number | number | Latin | no | நம்பர் என்ன?\n2 | Father's name | name | Latin | no | அப்பா பேரு என்ன?\n3 | Name of student | name | Latin | yes | பேரு என்ன?\n4 | Class | text | Latin | no | எந்த கிளாஸ்?", () => 'none');
+  await until(() => sent.some((m) => m.type === 'ask'), 'the first question');
+  assert.deepEqual(askedFor(sent), [3]);
+});
+
+test('the name is also asked for when talking starts after the form was read, but not of someone who types', async (t) => {
+  const { fake, session, sent, papers, until } = await setup(t, { names: school });
+  await session.form(PHONES);
+  await until(() => papers().form);
+  await wait(200);
+  assert.deepEqual(askedFor(sent), []);
+  await session.stop();
+  session.talk({ today: '2026-12-24', language: 'ta-IN' });
+  await until(() => fake.listeners.length === 1);
+  await until(() => sent.some((m) => m.type === 'ask'), 'the first question');
+  assert.deepEqual(askedFor(sent), [1]);
+});
+
+test('a name the model leaves in Indian letters is written in English ones on an English form', async (t) => {
+  const { fake, rest } = await asked(t, { read: () => 'form.2=ராஜேஷ்' });
+  fake.final('ராஜேஷ்.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar', 2: 'Rajesh' });
+});
+
+test('a name first taken for an email is not lost, because the model is not shown that answer again', async (t) => {
+  const { fake, sent, papers, until } = await silent(t, school, (prompt) => (/YOUR LAST ANSWER[^]*mail1\.to=Arun/.test(prompt) || !/\.$/.test(newWords(prompt)) ? 'mail1.to=Arun Kumar' : 'form.1=Arun Kumar'));
+  await until(() => sent.some((m) => m.type === 'ask'), 'the first question');
+  fake.partial('Arun Kumar');
+  await wait(60);
+  fake.final('Arun Kumar.');
+  await until(() => papers().form.blanks[1]?.value === 'Arun Kumar', 'the name');
+  assert.ok(!sent.some((m) => m.type === 'desk' && m.papers.mail1));
+});
+
+test('what was thrown away as no class does not come back later as the address', async (t) => {
+  const { fake, rest, reads, sent, until } = await asked(t, { names: school, read: (prompt) => {
+    const words = newWords(prompt);
+    if (/Rajesh/.test(words)) return `form.3=Rajesh${/தென்காசி/.test(prompt) ? '\nform.4=Thenkasi' : ''}`; // the real model did, 1 time in 6
+    return townOrClass(prompt);
+  } });
+  fake.final('தென்காசி.');
+  await until(() => askedFor(sent).length === 2, 'the same question again');
+  fake.final('10 C.');
+  await until(() => askedFor(sent).at(-1) === 3, 'the next question');
+  fake.final('Rajesh.');
+  assert.deepEqual(await rest(), { 1: 'Arun Kumar', 2: '10 C', 3: 'Rajesh' });
+  assert.match(reads().at(-1).prompt, /10 C/, 'what did answer is still background');
+});
+
+test('a name already heard stays on the form when a later reading leaves it out', async (t) => {
+  const { fake, session, value, papers, until } = await setup(t, { names: school });
+  await session.form(PHONES);
+  await until(() => papers().form);
+  fake.read = (prompt) => (/six/.test(newWords(prompt)) ? 'form.2=6' : 'form.1=Arjun Menon');
+  session.typing('Arjun Menon');
+  await until(() => value('form', '1') === 'Arjun Menon', 'the name');
+  session.say('Arjun Menon, class six.');
+  await until(() => papers().form.blanks[2]?.stage === 'ink', 'the class');
+  assert.equal(value('form', '1'), 'Arjun Menon');
+});
+
+test('a name that turns out to be someone else\'s, or was taken back, is not kept', async (t) => {
+  for (const [first, then, answer, left] of [
+    ['Ramesh', 'Ramesh Menon papa ka naam hai.', 'form.3=Ramesh Menon', { 3: 'Ramesh Menon' }],
+    ['Ramesh', 'Ramesh sir ko email kar do.', 'mail1.to=Ramesh sir', {}],
+    ['Arjun', 'Arun Kumar.', 'form.1=Arun Kumar', { 1: 'Arun Kumar' }],
+    ['Arjun', 'Class six.', 'form.2=6', { 2: '6' }],
+  ]) {
+    const { fake, session, value, papers, until } = await setup(t, { names: school });
+    await session.form(PHONES);
+    await until(() => papers().form);
+    fake.read = (prompt) => (newWords(prompt) === first ? `form.1=${first}` : answer);
+    session.typing(first);
+    await until(() => value('form', '1') === first, first);
+    session.say(then);
+    await wait(250);
+    assert.deepEqual(Object.fromEntries(Object.entries(papers().form.blanks).map(([n, b]) => [n, b.value])), left, then);
+  }
 });

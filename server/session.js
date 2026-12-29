@@ -2,8 +2,8 @@
 import { PHONE } from '../public/ink.js';
 import { BLANKS, LETTERS, needed } from '../public/letters.js';
 import { apply, CALENDAR, dayOf, emptyDesk, goOn, isStillSaid, leftOut, MAIL_WORD, mark, openLetter, skipped, parseLine, setForm, squaresOf, steady, ticksIn } from './desk.js';
-import { asksForMail, isNoise, isOnlyRelation, isParent, isUnspoken, namesBlank, namesId, saysNo, withoutQuestion } from './answers.js';
-import { asHeard, closing, isMyself, isPronoun, latin, plain, speaking, withoutAsking } from './names.js';
+import { asksForMail, isClass, isNoise, isOnlyRelation, isParent, isPassed, isUnspoken, looksLikeClass, namesBlank, namesId, saysNo, speaksOf, withoutQuestion } from './answers.js';
+import { asHeard, closing, inEnglish, isMyself, isPronoun, latin, plain, speaking, withoutAsking } from './names.js';
 import { fillPrompt, parseFill } from './fill.js';
 import { letterPrompt, parseLetter } from './letter.js';
 import { digitsIn, lastRun, Numbers, startsWithDigit } from './numbers.js';
@@ -38,6 +38,7 @@ const BUSY_TRIES = 5; // when Sarvam says there are too many requests
 const DRAFT_TRIES = 26; // about a minute, by when no older request counts any more
 const ASIDE = 0.75; // sentences of the email reached 0.72, most room talk starts at 0.77. Better a stray sentence than a lost one
 const ASIDE_MS = 1500;
+const CLASS_TRIES = 3; // times the class is asked for, when what was heard is no class
 const CORRECTION = /(?:^|\s)(?:nahi|nahin|nhi|no|wait|sorry|actually|matlab|balki|instead|ruko|नहीं|नही|मतलब|सॉरी|बल्कि|रुको)[,.]?\s+\S/iu;
 const JOINING = /^(?:(?:aur|and|ki|that|और|कि|की)[\s,.।]*)+$/i; // the start of something still to come
 const WORDS = /\S+/g;
@@ -91,7 +92,7 @@ export class Session {
   #drafts = new Map(); // email ID to { key, abort }
   #firstAt = new Map(); // paper ID to when it first changed
   #early = {};
-  #asking = { text: '', field: undefined, done: new Set() }; // the question said aloud, until it is answered
+  #asking = { text: '', field: undefined, times: 0, done: new Set() }; // the question said aloud, until it is answered
   #justSaid = ''; // the words settled last, for an ID or an email named just before a pause
   #timers = {};
   #forms = 0; // photos sent, so an old one finishing late is ignored
@@ -136,6 +137,7 @@ export class Session {
       onFinal: (text) => this.say(text, this.times.vad),
       onError: () => { this.#ear = null; this.stop('hearing'); },
     });
+    this.#later('ask', this.times.ask, () => this.#ask()); // the first question, for someone who waits for it
   }
 
   audio(chunk) { this.#ear?.send(chunk); }
@@ -279,9 +281,9 @@ export class Session {
     const isUninvited = (change) => form && ((change.id?.startsWith('mail') && !isMailAsked && (isNew(change) || (change.blank === 'to' && this.#asking.text)))
       || (change.id?.startsWith('event') && !others[change.id] && this.#asking.text && !asksForMail(words) && !CALENDAR.test(words)));
     let isLost = isRead && this.#last.isLost; // a number was said, and no blank fits it
-    let isMoved = false; // the model chose the wrong blank, so it must not see that answer again
+    let isMoved = false; // the model chose the wrong blank or paper, so it must not see that answer again
     const wanted = (changes) => {
-      changes = changes.filter((change) => !isUninvited(change));
+      changes = this.#answering(changes.filter((change) => !isUninvited(change)), words);
       if (!settle) changes = changes.filter((change) => !isUnasked(change)); // it may belong on the form, see #forForm
       const all = this.#signed(goOn(this.#base, changes.filter((change) => !isAwayMail(change)), words), words);
       return !isChecked && skipped(this.#base, all, words, true) ? [] : all;
@@ -322,7 +324,7 @@ export class Session {
       if (isNumber && !isRead) take({ id: 'form', blank: String(asked.n), value: words.replace(/[\s,.।]+$/, '') });
       const answer = isRead || isReply || isNumber ? this.#last.answer : await this.#lines(messages, reading.abort.signal, take);
       if (isStale()) return;
-      const kept = isRead ? this.#last.changes : isReply ? [] : leftOut(this.#base, this.#last.changes, changes)
+      const kept = isRead ? this.#last.changes : isReply ? [] : leftOut(this.#base, this.#last.changes, changes, words)
         .filter((change) => !['about', 'subject'].includes(change.blank) || isStillSaid(change.value, closing(words).said));
       changes.unshift(...kept);
       const unasked = settle && (changes.findLast(isUnasked)?.value ?? (about && this.#base.papers.form && closing(words).said.split(/(?<=[.!?।])\s+/).filter((sentence) => ` ${plain(sentence)} `.includes(` ${about} `)).join(' ')));
@@ -340,6 +342,8 @@ export class Session {
       if (isStale()) return;
       this.#reading = null;
       this.#failures = 0;
+      const placed = this.#answering(changes.filter((change) => !isUninvited(change)), words);
+      isMoved ||= placed.length < changes.length || placed.some((change, i) => change !== changes[i]); // shown its email to Arun Kumar, it never wrote the name down
       this.#last = { answer: isRead ? answer : isMoved ? '' : [...kept.map((c) => `${c.id}.${c.blank}=${c.value}`), answer].join('\n'), changes, words, isLost };
       const next = mark(reading.shown, on(changes), settle);
       const elsewhere = [...changes.filter(isAwayMail), ...wanted(changes).filter(isAway)].map((change) => this.#notHere(change)).at(-1);
@@ -467,11 +471,30 @@ export class Session {
     return half.length < 3 ? undefined : fields.find((f) => (f.kind === 'id' || PHONE.test(f.label)) && digitsIn(this.#numbers.restore(blanks[f.n]?.value ?? '')) === half);
   }
 
+  /** What they say to a question about a name or the class goes in that blank, unless they speak of another one.
+   *  The real model gave "Arun Kumar" to the father 3 times in 3 when only the name was asked for. */
+  #answering(changes, words) {
+    const { text, field } = this.#asking;
+    const { fields, blanks } = this.#base.papers.form ?? {};
+    if (!text || !fields) return changes;
+    const blankOf = (change) => (change.id === 'form' ? fields.find((f) => String(f.n) === change.blank) : undefined);
+    const isMeant = (change) => speaksOf(blankOf(change).label, words) || (blankOf(change).kind === 'name' && blanks[change.blank] && saysNo(words)); // "no, Ajith" puts a name right
+    const isAnswer = (change) => blankOf(change)?.n === field.n;
+    if (field.kind === 'name' && !changes.some(isAnswer)) {
+      const at = changes.findIndex((change) => blankOf(change)?.kind === 'name' && !isMeant(change));
+      return at < 0 ? changes : changes.with(at, { ...changes[at], blank: String(field.n) });
+    }
+    if (!isClass(field)) return changes;
+    const good = changes.filter((change) => !isAnswer(change) || looksLikeClass(change.value, words));
+    return good.some((change) => isAnswer(change) || (blankOf(change) && isMeant(change))) ? good : good.filter((change) => !['text', 'name'].includes(blankOf(change)?.kind));
+  }
+
   /** A change to the form that its blank can take, or nothing. The real model once gave half a phone number to the Aadhaar blank,
    *  and a phone number as a father's name. If a number was asked for, that is what it is. */
   #fitting(change, words, changes) {
     const { fields } = this.#base.papers.form ?? { fields: [] };
     const field = fields.find((f) => String(f.n) === change.blank);
+    if (field?.kind === 'name' && field.letters === 'Latin' && /[\u0900-\u0d7f]/.test(change.value)) change = { ...change, value: inEnglish(change.value) }; // the real model leaves about half of them in Tamil
     const value = this.#numbers.restore(change.value);
     const said = this.#asking.text ? words : `${this.#justSaid} ${words}`; // "Aadhaar later" is not about the number asked for since
     const isFree = ({ n }) => !this.#base.papers.form.blanks[n] && !changes.some((c) => c.id === 'form' && c.blank === String(n));
@@ -560,8 +583,12 @@ export class Session {
 
   /** A pause: this reading becomes the new starting point. */
   #settle(desk, raw, words, count) {
+    const { text, field, times } = this.#asking;
+    const { blanks, hand } = desk.papers.form ?? {};
+    const isMissed = text && blanks && isClass(field) && !blanks[field.n] && !hand.includes(String(field.n)) && !isPassed(words);
+    const isWasted = isMissed && JSON.stringify(desk.papers) === JSON.stringify(this.#base.papers); // left in the background, Thenkasi came back later as the address
     this.#base = desk;
-    this.#before = `${this.#before} ${words}`.trim().slice(-REMEMBERED);
+    if (!isWasted) this.#before = `${this.#before} ${words}`.trim().slice(-REMEMBERED);
     if (!desk.papers.form) this.#unplaced = `${this.#unplaced} ${words}`.trim().slice(-REMEMBERED);
     const end = lastRun(raw, 2);
     this.#carry = digitsIn(end).length >= FULL_NUMBER || YEAR.test(end) ? '' : end;
@@ -570,7 +597,8 @@ export class Session {
     this.#last = { answer: '', changes: [] };
     this.#readText = '';
     this.#justSaid = words;
-    if (digitsIn(this.#carry).length < 3 || !desk.papers.form?.blanks[this.#asking.field?.n]) this.#asking.text = ''; // or the rest of the number asked for is still to come
+    if (isMissed && times < CLASS_TRIES) this.#asking.done.delete(field.n); // it goes on waiting. A stray sound once ended the question, and then "ten C", heard as Thenkasi, was an address
+    else if (digitsIn(this.#carry).length < 3 || !blanks?.[field?.n]) this.#asking.text = ''; // or the rest of the number asked for is still to come
     for (const [id, at] of this.#firstAt) {
       if (id in this.#early || !at) continue;
       const seconds = Math.round((this.#finalAt - at) / 100) / 10;
@@ -739,8 +767,8 @@ export class Session {
   clearForm() {
     this.#forms++; // one still being read is ignored
     if (this.#base.papers.form) this.#unplaced = this.#before = this.#justSaid = ''; // the next form may be for someone else
+    Object.assign(this.#asking, { text: '', field: undefined, times: 0 });
     this.#asking.done.clear();
-    this.#asking.text = '';
     this.#firstAt.delete('form');
     delete this.#early.form;
     for (const desk of [this.#base, this.#shown]) delete desk.papers.form;
@@ -778,7 +806,7 @@ export class Session {
       this.#base = setForm(this.#base, fields);
       this.#show(setForm(this.#shown, fields));
       this.send({ type: 'form', state: 'ready' });
-      this.#catchUp();
+      this.#catchUp().then(() => { if (this.#ear) this.#later('ask', this.times.ask, () => this.#ask()); });
       this.#readAgain(); // words not yet settled now have somewhere to go
       const sure = await this.sarvam.decide('A paper form. Every place to fill has a red number.', doubts(fields), marked, within(NAMING_MS)).catch(() => ({}));
       if (isStale() || !Object.values(sure).some((p) => p < DOUBT)) return;
@@ -812,16 +840,18 @@ export class Session {
   /** Someone who types is asked too, on screen: a letter with a blank left cannot go. */
   get #isTypedLetter() { return Boolean(this.#template) && this.talking && !this.#ear; }
 
-  /** Asks aloud for one empty blank, once. */
+  /** Asks aloud for one empty blank, once, or the class until it is one. The name comes first. */
   async #ask() {
     const form = this.#base.papers.form;
-    if (!(this.#ear || this.#isTypedLetter) || this.#partial || (!this.#template && (!form || form.locked || !Object.keys(form.blanks).length))) return;
+    if (!(this.#ear || this.#isTypedLetter) || this.#partial || (!this.#template && (!form || form.locked))) return;
     const isHanging = digitsIn(this.#carry).length >= 3 && this.#finalAt + this.times.carry - Date.now();
     if (isHanging > 0) return this.#later('ask', isHanging, () => this.#ask()); // they may be reading out the rest of a number
-    const field = this.#template ? this.#nextBlank() : form.fields.find((f) => f.ask && f.kind !== 'id' && squaresOf(form.fields, f).every(({ n }) => !form.blanks[n] && !form.hand.includes(String(n)) && !this.#asking.done.has(n)));
+    const isOpen = (f) => f.ask && f.kind !== 'id' && squaresOf(form.fields, f).every(({ n }) => !form.blanks[n] && !form.hand.includes(String(n)) && !this.#asking.done.has(n));
+    const name = !this.#template && !Object.keys(form.blanks).length && form.fields.find((f) => f.kind === 'name' && !isParent(f.label) && isOpen(f));
+    const field = this.#template ? this.#nextBlank() : name || form.fields.find(isOpen);
     if (!field) return;
     this.#asking.done.add(field.n);
-    Object.assign(this.#asking, { text: field.ask, field });
+    Object.assign(this.#asking, { text: field.ask, field, times: this.#asking.field?.n === field.n ? this.#asking.times + 1 : 1 });
     this.send({ type: 'ask', n: field.n, text: field.ask });
     this.#isNumberLost = false; // the question took its place
     if (this.#ear) try {

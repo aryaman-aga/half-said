@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { EXAMPLES } from '../public/examples.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -117,7 +118,7 @@ function openStrip(page = 'form', openSound = () => {}) {
   const around = {
     openSound, paint: nothing, showKept: nothing, desk, localDay: nothing, onChange: nothing, refresh: nothing, sendSound: nothing,
     formNews: nothing, hasForm: nothing, isFormReady: nothing, paintForm: nothing, startForm: nothing, isLetterReady: nothing, isSampleLetter: nothing, letterNews: nothing, startLetter: nothing, whoIsIt: nothing,
-    isAt: () => false, isTyped: () => false, isEmpty: (id) => !Object.keys(desk.papers[id].blanks).length, LETTERS: {},
+    isAt: () => false, isTyped: () => false, EXAMPLES, isEmpty: (id) => !Object.keys(desk.papers[id].blanks).length, LETTERS: {},
     connect: ({ onMessage }) => { answer = onMessage; },
     tell: (m) => { sent.push(m.text ? `${m.type}: ${m.text}` : m.type); told.push(m); },
     document: { documentElement: { dataset: { for: page } }, querySelector: find, querySelectorAll: () => [], fonts: { ready: Promise.resolve(), load: async () => {} } },
@@ -292,4 +293,28 @@ test('a saved form leaves out ID, bank and card numbers, whatever the box was ca
   for (const value of ['1234 5678 9012', '३४५६ ७८९० १२३४', 'ABC1234567', 'K1234567', '4111-1111-1111-1111', 'ABCDE1234F', 'abcde1234f', 'A/c 12345678901']) assert.ok(isPrivate(text, value), value);
   for (const value of ['Aarav Sharma', '12/05/2015', '6', 'Flat 12, 4th floor, 2nd lane, Andheri 400053']) assert.ok(!isPrivate(text, value), value);
   for (const value of ['9876543210', '+91 98765 43210']) assert.ok(!isPrivate({ kind: 'number', label: 'Parent phone' }, value), value);
+});
+
+test('the example is in the language they speak, on every page, and is what the button types', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const menu = [...readFileSync('public/desk.html', 'utf8').matchAll(/<option value="([a-z]{2}-IN)"/g)].map(([, value]) => value);
+  assert.equal(menu.length, 11);
+  assert.deepEqual(Object.keys(EXAMPLES).sort(), [...menu].sort());
+  for (const page of ['form', 'email', 'date', 'reply']) {
+    assert.equal(new Set(menu.map((language) => EXAMPLES[language][page])).size, menu.length, `one for each language on ${page}`);
+    const { find } = openStrip(page);
+    const [menuBox, example] = [find('#language'), find('#hint-example')];
+    assert.equal(example.textContent, EXAMPLES['hi-IN'][page], 'Hindi until they choose');
+    menuBox.value = 'ta-IN';
+    menuBox.onchange();
+    assert.equal(example.textContent, EXAMPLES['ta-IN'][page]);
+    assert.match(example.textContent, /\p{Script=Tamil}/u);
+    assert.equal(example.lang, 'ta');
+  }
+  const { find, sent, answer } = openStrip('email');
+  find('#language').value = 'ta-IN';
+  find('#demo').onclick();
+  answer({ type: 'talking' });
+  t.mock.timers.tick(20_000);
+  assert.ok(sent.includes(`say: ${EXAMPLES['ta-IN'].email}`), sent.at(-1));
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { asHeard, closing, isMyself, latin, namedSubject, soundsSame, speaking, withoutGreeting, withoutThisSide } from '../server/names.js';
+import { asHeard, closing, inEnglish, isMyself, latin, namedSubject, soundsSame, speaking, withoutGreeting, withoutThisSide } from '../server/names.js';
 
 const heard = (value, words, desk = { papers: {} }) => { const c = asHeard({ id: 'mail1', blank: 'to', value }, { desk, words }); return `${c.blank}=${c.value}`; };
 
@@ -95,4 +95,9 @@ test('"Aryaman this side", heard well or badly, is not something to tell the rea
 test('"Thanks, Arman" signs an email to someone else, and thanks Arman in an email to him', () => {
   assert.deepEqual(closing('Just ping me. Thanks, Arman.', 'Devi'), { said: 'Just ping me.', me: 'Arman' });
   for (const [words, to] of [['Just ping me. Thanks, Devi.', 'Devi'], ['Come at 5. Thank you, Ravi sir.', 'रवि सर'], ['Just ping me. Thanks, Arman.'], ['Thanks, Arman sent it.', 'Devi'], ['Come at 5. Thanks, Bye.', 'Devi']]) assert.deepEqual(closing(words, to), { said: words, me: undefined }, words);
+});
+
+test('common Tamil names come out as people spell them', () => {
+  for (const [name, written] of [['சுரேஷ்', 'Suresh'], ['சரண்யா', 'Saranya'], ['சந்தோஷ்', 'Santosh'], ['அருண் குமார்', 'Arun Kumar'], ['பச்சை', 'Pachchai'], ['அஞ்சலி', 'Anchali']]) assert.equal(inEnglish(name), written);
+  assert.equal(inEnglish('সন্তোষ'), 'Santosh');
 });

@@ -206,7 +206,7 @@ const SPOKEN = {
   'ta-IN': ['அம்மா பேரு என்ன?', 'தாயின் பெயர் என்ன?'],
   'te-IN': ['అమ్మ పేరు ఏంటి?', 'తల్లి పేరు ఏమిటి?'],
 };
-const atHome = ([say, never]) => `how someone in the family would ask for it out loud at home, in LANGUAGE as it is spoken, never as it is written in books or on forms. Always in the letters of LANGUAGE. Short, warm and respectful, with everyday words, also the English ones people really say, and never two words with a slash between them. It asks them to say the answer, not to write it. Ask for a mother's name like this: "${say}", never "${never}". Use the same spoken words in every question.`;
+const atHome = ([say, never]) => `how someone in the family would ask for it out loud at home, in LANGUAGE as it is spoken, never as it is written in books or on forms. Always in the letters of LANGUAGE. Short, warm and respectful, with everyday words, also the English ones people really say, and never two words with a slash between them. It asks them to say the answer, not to write it. The form may be for a boy, a girl or a grown-up, so never guess: ask for the name of a student with only "name", not "son" or "boy". Ask for a mother's name like this: "${say}", never "${never}". Use the same spoken words in every question.`;
 const FORMALLY = 'a short, polite spoken question that asks for it, in LANGUAGE.';
 const naming = (question) => `The picture is a blank paper form. Each empty place to fill has a red number drawn on it. For every number, say what belongs there. One line per number, in this shape and nothing else:
 number | label | kind | letters | required | question

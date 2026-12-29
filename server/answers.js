@@ -32,8 +32,28 @@ const NO = wordOf(`nahi nahin nhi no not sorry instead wait ruko नहीं �
 export const saysNo = (words) => NO.test(words);
 
 const GENERIC = wordOf(`number no num nambar of the my is a ka ki ke hai mera नंबर संख्या क्रमांक का की के है मेरा எண் నంబర్ సంఖ్య ಸಂಖ್ಯೆ ನಂಬರ್ നമ്പർ নং নম্বর সংখ্যা નંબર ସଂଖ୍ୟା ନମ୍ବର ਨੰਬਰ`);
+/** A blank for a school class on an English form. */
+export const isClass = ({ kind, label = '', letters }) => ['text', 'number'].includes(kind) && letters === 'Latin' && /\b(?:class|std|standard|grade)\b/i.test(label) && !/teacher|school|vehicle|licen[cs]e/i.test(label);
+const LEVEL = /^(?:(?:1[0-2]|[1-9])(?:st|nd|rd|th)?[a-z]?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|[lu]?kg|nursery|play(?:group|school)?|prep|pre|primary|montessori|puc|iti|diploma|degree|b\.?(?:a|sc|com|tech|ed)|m\.?(?:a|sc|com|tech|ed)|sleeper|ac|chair|general|economy|business)$/i;
+const CLASS_WORD = /^(?:class|std|standard|grade|section|sec|division|div|year|group|school|junior|senior|plus|and|[a-z])$/i;
+const ITS_OWN_WORD = anyOf(`कक्षा इयत्ता வகுப்பு తరగతి ತರಗತಿ ക്ലാസ് শ্রেণি ক্লাস ધોરણ ଶ୍ରେଣୀ ਜਮਾਤ`);
+/** Saaras once heard "ten C" as the town of Thenkasi. An English word they really said, as in "7 Rose", may stand beside the number. */
+export function looksLikeClass(value, words) {
+  const parts = tokens(value.replace(/(?<=\b\p{L})\.(?=\p{L}\b)/gu, '')).map(({ word }) => word);
+  const said = tokens(words).map(({ word }) => word.toLowerCase());
+  return ITS_OWN_WORD.test(value) || (parts.some((part) => LEVEL.test(part)) && parts.every((part) => LEVEL.test(part) || CLASS_WORD.test(part) || (/^[a-z]+$/i.test(part) && said.includes(part.toLowerCase()))));
+}
+
+const LATER = wordOf(`later skip baad बाद नंतर பிறகு அப்புறம் தெரியாது తర్వాత తెలీదు తెలియదు ಆಮೇಲೆ ನಂತರ ಗೊತ್ತಿಲ್ಲ പിന്നെ അറിയില്ല পরে જાણતા પછી ପରେ ਬਾਅਦ`);
+/** "Later", or nothing but "no". */
+export const isPassed = (words) => LATER.test(words) || tokens(words).every(({ word }) => NO.test(word));
+
 /** Whether they named this very blank: "Samagra ID 1234". A word such as "number", or whose it is, names none. */
 export const namesBlank = (label, words) => tokens(label).some(({ word }) => word.length > 1 && !GENERIC.test(word) && !isParent(word) && tokens(words).some((said) => isSame(word, said.word)));
+
+const ADDRESS = wordOf(`address पता पत्ता एड्रेस अड्रेस முகவரி அட்ரஸ் చిరునామా అడ్రస్ ವಿಳಾಸ ಅಡ್ರೆಸ್ വിലാസം അഡ്രസ് ঠিকানা સરનામું એડ્રેસ ଠିକଣା ਪਤਾ ਐਡਰੈੱਸ`);
+/** Whether they spoke of this blank, so that an answer can be meant for it while another one is asked for. */
+export const speaksOf = (label, words) => (isParent(label) ? !isUnspoken(label, words) : namesBlank(label, words) || (ADDRESS.test(label) && ADDRESS.test(words)));
 
 const RELATION = wordOf(`${FATHER} ${MOTHER} father's mother's name naam नाम नाव பெயர் పేరు ಹೆಸರು പേര് নাম નામ ନାମ ਨਾਮ ਨਾਂ`);
 /** "Papa ka naam", before the name itself has come. The real model writes it down as the name. */

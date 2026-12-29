@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { asksForMail, isNoise, namesId, saysNo, withoutQuestion } from '../server/answers.js';
+import { asksForMail, isClass, isNoise, looksLikeClass, namesId, saysNo, withoutQuestion } from '../server/answers.js';
 import { wrongLength } from '../public/ink.js';
 
 test('the app hearing its own question is not an answer, in any language', () => {
@@ -83,4 +83,17 @@ test('licences, voter cards and accounts are identity numbers, and mothers are n
 test('a mobile number linked to Aadhaar is a phone number, and a count of phones is a count', () => {
   assert.equal(wrongLength('Aadhaar linked mobile number', '9876543210'), '');
   assert.equal(wrongLength('No. of mobile phones', '2'), '');
+});
+
+test('a class is known by its shape, as the real model wrote it in ten languages', () => {
+  for (const value of ['10 C', '10C.', '10th C', '6th standard', '8 B section', '3rd', 'LKG', 'L.K.G.', 'plus two', 'nursery', 'first year', 'play group', 'Senior KG', '10', 'Class 10, Section C', 'দশম শ্রেণি', 'Six']) assert.ok(looksLikeClass(value, value), value);
+  assert.ok(looksLikeClass('7 Rose', '7 Rose.'), 'a section with a name');
+  for (const [value, words] of [['தென்காசி', 'தென்காசி.'], ['Thenkasi', 'தென்காசி.'], ['Tensi', 'Tensi'], ['Tency', 'Tency?'], ['Denny C', 'Denny-சி'], ['Then C.', 'Then C.'], ['3 காசி', '3 காசி.'], ['3 Kasi', '3 காசி.'], ['NUM1', 'NUM1'], ['Rajesh', 'Rajesh'], ['', '']]) assert.ok(!looksLikeClass(value, words), value);
+});
+
+test('only a blank for a school class is held to that shape', () => {
+  const field = (label, more) => ({ label, kind: 'text', letters: 'Latin', ...more });
+  for (const label of ['Class', 'Class and section', 'Std.', 'Grade applied for']) assert.ok(isClass(field(label)), label);
+  for (const label of ['Class teacher', 'Class of vehicle', 'Last school and class', 'Address', 'Classification']) assert.ok(!isClass(field(label)), label);
+  assert.ok(!isClass(field('Class', { letters: 'Devanagari' })) && !isClass(field('Class', { kind: 'tick' })) && !isClass({ n: 'who', ask: 'Who?' }));
 });
