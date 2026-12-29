@@ -1,6 +1,6 @@
 /* The desk. A bottle-green office mat: emails are blue inland letters, dates are tear-off calendar leaves, lists are yellow shop slips. */
 :root { --side: clamp(1rem, 3vw, 2.5rem); --gap: clamp(1rem, 2.5vw, 2.25rem); --talk: 7rem; }
-@media (prefers-reduced-motion: no-preference) { html, main > section { scroll-behavior: smooth; } }
+@media (prefers-reduced-motion: no-preference) { main > section, #words { scroll-behavior: smooth; } }
 html { scroll-padding-bottom: calc(var(--talk) + 6rem); } /* clear of the strip and the form's own bar */
 body { min-height: 100dvh; display: flex; flex-direction: column; }
 
@@ -75,7 +75,8 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
 
 /* the box that opens on a blank */
 .wrap { position: relative; }
-#editor { position: absolute; z-index: 5; width: min(22rem, calc(100% - 1rem)); padding: 1rem; background: #fff; box-shadow: 0 0 0 1px var(--ink), 0 6px 24px #0b2a2155; }
+#editor { position: absolute; z-index: 5; width: min(22rem, calc(100% - 1rem)); padding: 1rem; background: #fff; box-shadow: 0 0 0 1px var(--ink), 0 6px 24px #0b2a2155; transform-origin: 0 0; animation: open .2s var(--ease); }
+@keyframes open { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
 #editor form { display: grid; gap: .75rem; }
 #editor h3 { font-size: var(--body); }
 #editor label { display: grid; gap: .2rem; }
@@ -164,7 +165,10 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
 [data-for=email] .hint { background: var(--letter); min-height: 28rem; grid-template-rows: repeat(4, auto) 1fr; }
 [data-for=email] .hint::after { content: ""; justify-self: stretch; }
 [data-for=date] .hint { background: var(--paper); border-top: 1.25rem solid var(--red); }
-.card { position: relative; container-type: inline-size; padding: .9rem 1.25rem 1.1rem; box-shadow: 0 2px 0 var(--mat-deep); animation: land .28s ease-out; }
+.card { position: relative; container-type: inline-size; padding: .9rem 1.25rem 1.1rem; box-shadow: 0 2px 0 var(--mat-deep); animation: land var(--move) var(--ease); }
+/* On its own page the first letter or date is written on the paper already lying there, so only the writing comes in. */
+:is([data-for=email], [data-for=date]) .card:not(.card ~ .card) { animation: none; }
+:is([data-for=email], [data-for=date]) .card:not(.card ~ .card) > :not(.stamp) { animation: appear .3s; }
 @keyframes land { from { transform: translateY(-14px) rotate(-.6deg); opacity: 0; } }
 .card h2 { display: inline-block; font-size: var(--body); font-weight: 600; }
 .early { display: inline-block; margin-left: .75rem; color: var(--pencil); }
@@ -246,7 +250,7 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
 @keyframes say { 0% { opacity: 0; } 4%, 29% { opacity: 1; } 33.3%, 100% { opacity: 0; } }
 
 /* in the top corner, clear of what is written */
-.stamp { right: 1rem; top: .5rem; z-index: 2; mix-blend-mode: multiply; animation: stamp .22s cubic-bezier(.2, 1.4, .5, 1); pointer-events: none; }
+.stamp { right: 1rem; top: .5rem; z-index: 2; mix-blend-mode: multiply; animation: stamp .3s cubic-bezier(.2, 1.4, .5, 1); pointer-events: none; }
 @keyframes stamp { from { transform: rotate(-9deg) scale(2.1); opacity: 0; } }
 
 /* the talking strip */

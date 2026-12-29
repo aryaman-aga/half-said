@@ -148,6 +148,24 @@ test('everything said stays on screen, over pauses, a stop and a new start', asy
   assert.equal(words.textContent, 'Ravi ko email karo ki main kal nahi aaunga\nnahi');
 });
 
+test('what was said follows the voice while it glides down, and stays where someone is reading back', async () => {
+  const { words, mic, answer } = openStrip('email', async () => ({ openMic: async () => () => {}, stop() {} }));
+  await mic.onclick();
+  const at = (scrollTop) => { words.scrollTop = scrollTop; words.onscroll({ target: words }); };
+  const say = (height) => { words.scrollHeight = height; answer({ type: 'words', text: 'x' }); return words.scrollTop; };
+  words.clientHeight = 50;
+  assert.equal(say(100), 100);
+  at(50);
+  say(200);
+  at(80); // on its way down, still 70 short of the end
+  assert.equal(say(250), 250, 'it keeps following');
+  at(200);
+  at(20);
+  assert.equal(say(300), 20, 'they scrolled up');
+  at(250);
+  assert.equal(say(350), 350, 'they came back down');
+});
+
 test('a letter with blanks takes the question away once it is answered, and is cleared without asking while it is empty', () => {
   const { find, says, sent, desk, answer, type } = openStrip('reply');
   desk.papers.filled1 = { kind: 'filled', type: 'birthday', blanks: {} };

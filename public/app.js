@@ -94,11 +94,18 @@ function rested() {
   show();
 }
 
+let isReadingBack = false; // they scrolled up in what was said. While it glides down it is short of the end too, so only their own scrolling counts
+let wasAt = 0;
+$('#words').onscroll = ({ target }) => {
+  const isAtEnd = target.scrollHeight - target.scrollTop - target.clientHeight <= 40;
+  isReadingBack = !isAtEnd && (isReadingBack || target.scrollTop < wasAt);
+  wasAt = target.scrollTop;
+};
+
 function showWords(now) {
   const box = $('#words');
-  const isFurtherUp = box.scrollHeight - box.scrollTop - box.clientHeight > 40; // they are reading back
   box.textContent = spoken + now;
-  if (!isFurtherUp) box.scrollTop = box.scrollHeight;
+  if (!isReadingBack) box.scrollTop = box.scrollHeight;
   fitWords();
 }
 
@@ -229,7 +236,7 @@ $('#all').onclick = () => {
   const { dataset } = $('#words');
   if (dataset.open === '') delete dataset.open; else dataset.open = '';
 };
-new ResizeObserver(([{ target }]) => { fitWords(); target.scrollTop = target.scrollHeight; }).observe($('#words')); // opened, closed, hidden, or the phone was turned
+new ResizeObserver(([{ target }]) => { fitWords(); target.scrollTo({ top: target.scrollHeight, behavior: 'instant' }); }).observe($('#words')); // opened, closed, hidden, or the phone was turned
 $('#mic').onclick = talk;
 $('#typed').oninput = () => { isEntered = false; typed(); };
 $('#typed').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) finishTyping(); };

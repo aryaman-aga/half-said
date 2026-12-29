@@ -26,27 +26,39 @@ h1 { font-size: clamp(3rem, 7vw, 6.5rem); font-weight: 700; font-stretch: 75%; l
 .at-class { --y: 299; }
 .at-father { --y: 365; }
 .at-name, .at-father { border-bottom: calc(3 * var(--u)) dashed var(--red); }
-.letter { position: absolute; right: 0; bottom: 0; width: max(60%, 23rem); padding: 1rem 1.25rem; background: var(--letter); color: var(--print); transform: rotate(1.2deg); box-shadow: 0 2px 0 var(--mat-deep), -6px 10px 24px #0b2a2140; transition: transform .35s ease-out, opacity .2s; }
-.letter[data-off] { visibility: visible; opacity: 0; transform: translate(4%, 18%) rotate(5deg); }
+.letter { position: absolute; right: 0; bottom: 0; width: max(60%, 23rem); padding: 1rem 1.25rem; background: var(--letter); color: var(--print); transform: rotate(1.2deg); box-shadow: 0 2px 0 var(--mat-deep), -6px 10px 24px #0b2a2140; transition: transform .6s var(--ease), opacity .3s; }
+.letter[data-off] { transform: translate(4%, 18%) rotate(5deg); }
 .letter .hand, .job .hand { font-size: var(--large); line-height: 1.4; color: var(--ink); }
 .to { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .7rem; border-bottom: 1px solid var(--letter-line); }
 .letter .to { margin-bottom: .5rem; }
 .letter .clip ~ .to { padding-left: 1.6rem; }
 .to b { font-weight: 400; }
 .to s.hand { color: var(--pencil); text-decoration-thickness: 2px; }
-.to s.hand[data-live] { color: inherit; text-decoration: none; }
+.to s.hand[data-live] { color: inherit; text-decoration-color: #0000; }
 .clip { position: absolute; width: 1.9rem; height: 5.2rem; left: 1.4rem; top: -2.9rem; transform: rotate(8deg); }
 .due { position: absolute; right: 2%; top: 12%; display: grid; padding: .7rem 1rem .5rem; background: var(--slip); color: var(--print); border-bottom: 2px solid var(--slip-line); transform: rotate(2.5deg); }
 .due b { font-size: var(--large); }
-[data-off] { visibility: hidden; }
+[data-off] { opacity: 0; }
 [data-gone][data-off] { display: none; }
+[data-gone] { animation: appear .3s; }
+/* Ink is written from left to right. What is taken back goes at once, so two answers never lie over each other. */
+.scene :is(.answer, .letter .hand[data-at]) { clip-path: inset(-20% -1% -20% 0); transition: clip-path .5s ease-out, color .5s, border-color .5s, text-decoration-color .3s; }
+.scene :is(.answer, .letter .hand[data-at])[data-off] { clip-path: inset(-20% 100% -20% 0); transition: opacity .1s, clip-path 0s .1s; }
+#sentence span { transition: opacity .25s; }
+.scene { animation: appear .4s; }
+/* Each paper straightens as it is scrolled onto the desk. It only moves, so it can always be read. */
+@supports (animation-timeline: view()) {
+  .job { animation: straighten linear both; animation-timeline: view(); animation-range: entry 0% entry 90%; }
+  .job:nth-child(even) { --tilt: -1.2deg; }
+}
+@keyframes straighten { from { transform: translateY(2.5rem) rotate(var(--tilt, 1deg)); } }
 .scene.pencil .answer, .scene.pencil .letter [data-at].hand { color: var(--pencil); }
 .scene.pencil .answer { border-color: #0000; }
 .strip { grid-area: 2 / 1 / auto / -1; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .4rem 2rem; padding: .9rem var(--side) 1rem; background: var(--mat-deep); }
 .strip p { font-size: var(--title); line-height: 1.4; min-height: 2.8em; }
 .strip #replay { min-width: 7.5rem; }
 .watch { grid-column: 1 / -1; display: flex; gap: 1.5rem; }
-.watch button { padding: .5rem 0 .2rem; border-radius: 0; background: none; color: #c3d8cc; font-weight: 400; border-bottom: 3px solid #0000; }
+.watch button { padding: .5rem 0 .2rem; border-radius: 0; background: none; color: #c3d8cc; font-weight: 400; border-bottom: 3px solid #0000; transition: color var(--quick), border-color .3s; }
 .watch button:hover { color: #fff; }
 .watch [aria-pressed=true] { color: #fff; font-weight: 600; border-color: var(--slip); }
 
