@@ -224,3 +224,11 @@ test('the letter is told the subject they chose, and nothing about one when they
   assert.match(prompt('a quick update').at(-1).content, /SUBJECT:\nA quick update\n/);
   assert.doesNotMatch(JSON.stringify(prompt()), /SUBJECT/);
 });
+
+test('a letter in an Indian language is told so last, and an English one is asked for as before', () => {
+  const last = (facts) => draftPrompt({ about: 'நாளைக்கு வர முடியாது', to: 'Meena', ...facts }).at(-1).content;
+  assert.match(last({ language: 'Tamil' }), /WHAT TO SAY:\nநாளைக்கு வர முடியாது\n\nWrite the whole email in Tamil\.$/);
+  assert.match(last({ language: 'Tamil', isFormal: true, subject: 'leave', letter: { about: 'Water tax' } }), /in Tamil\.$/);
+  assert.match(last({}), /WHAT TO SAY:\nநாளைக்கு வர முடியாது$/);
+  assert.equal(last({ language: 'English' }), last({}));
+});

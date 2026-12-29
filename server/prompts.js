@@ -185,8 +185,10 @@ export function draftPrompt({ about, to, subject, attach, language, letter, isFo
   if (about) about = withoutThisSide(about) || about;
   const isJustForm = attach && isForm(about ?? '');
   const facts = [!isJustForm && about, attach && 'The form is attached to this email.'].filter(Boolean).join('. ');
+  // The first example turns Hindi letters into an English email, so short messages in Tamil, Malayalam, Punjabi, Bengali and Telugu came out in English too.
+  const inOwn = language && language !== 'English' ? `\n\nWrite the whole email in ${language}.` : '';
   const given = [isFormal && formalIn(language || 'English'), subject && `SUBJECT:\n${subject[0].toUpperCase()}${subject.slice(1)}\n\n`, letter && letterIn(letter)].filter(Boolean).join('');
-  return [{ role: 'system', content: DRAFT + (subject ? CHOSEN : '') + (letter ? ANSWERS : '') }, ...LETTERS, toWrite(language || 'English', facts, given)];
+  return [{ role: 'system', content: DRAFT + (subject ? CHOSEN : '') + (letter ? ANSWERS : '') }, ...LETTERS, toWrite(language || 'English', facts + inOwn, given)];
 }
 
 const KINDS = ['name', 'text', 'date', 'number', 'tick', 'id', 'sign', 'photo', 'office'];
