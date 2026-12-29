@@ -319,6 +319,7 @@ main:has([data-step=corners]:not([hidden])) { grid-template-columns: minmax(0, 7
   header { grid-template-columns: 1fr auto; row-gap: .6rem; }
   header h1 { white-space: nowrap; }
   header > p { order: 1; }
+  header > .small span { display: none; } /* who hears you matters more, and the buttons say what is sent */
   header > #me { order: 0; justify-self: end; }
   .language { order: 2; justify-self: end; }
   .sheet[data-step=corners] h2 { order: -1; }

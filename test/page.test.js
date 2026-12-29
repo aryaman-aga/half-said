@@ -66,6 +66,14 @@ test('the privacy page says what the browser and the account really keep', async
   for (const fact of [/Sarvam/, /45 days/, /train/, /Singapore/, /email addresses/]) assert.match(page, fact);
 });
 
+test('the data law section names its gaps, and people are told who hears them before they talk', () => {
+  const page = readFileSync('public/privacy.html', 'utf8').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  for (const fact of [/Digital Personal Data Protection Act, 2023/, /May 2027/, /not a legal certificate/, /Not yet/]) assert.match(page, fact);
+  assert.doesNotMatch(page, /complian/i, 'nobody has certified it');
+  const desk = readFileSync('public/desk.html', 'utf8');
+  assert.match(desk.slice(0, desk.indexOf('id="mic"')), /Sarvam, which hears you/);
+});
+
 test('the waiting page goes to the app with what was picked, once the app is up', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const pictures = [];
