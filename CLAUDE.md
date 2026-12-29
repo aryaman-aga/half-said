@@ -236,7 +236,8 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **105B is shown no "drop"** (`withoutTicks`), or "nahi, picnic rehne do" makes it bring the picnic back.
 - **A form coming or going must abort the reading in flight** (`#readAgain`), or answers land on the wrong form.
 - **While the captions glide they are short of the end,** so "not at the end" does not mean someone is reading back. Only a scroll upwards does (`isReadingBack` in `app.js`).
-- **The page's CSP blocks inline styles.** Use classes, or set `.style` from a script.
+- **Pages fade into each other by one inline style in each page,** let through the CSP by its hash (`server/index.js`). In `base.css` it worked 1 time in 12 on a slow connection, because Chrome gives up when any other style file lands first. Change it in every page and in the hash.
+- **The page's CSP blocks all other inline styles.** Use classes, or set `.style` from a script.
 - **A hidden browser tab gets no animation frames and no focus events, and `image.decode()` stalls.** Never wait on frames or focus alone. In the built-in browser, take a screenshot to wake the page.
 
 ## Hackathon constraints

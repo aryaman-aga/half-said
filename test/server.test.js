@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
 import { createSarvam } from '../server/sarvam.js';
 import { createApp } from '../server/index.js';
@@ -40,6 +42,11 @@ test('the page is served, and nothing outside public is', async (t) => {
   const page = await fetch(`http://${host}/`);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
+  for (const file of ['index', 'desk', 'account']) {
+    const [, rule] = readFileSync(`public/${file}.html`, 'utf8').match(/<style>(.*)<\/style>/) ?? [];
+    assert.match(rule ?? '', /@view-transition/, `${file}: pages fade into each other`);
+    assert.ok(page.headers.get('content-security-policy').includes(createHash('sha256').update(rule).digest('base64')), `${file}: the policy lets its one inline style through`);
+  }
   for (const path of ['/../server/index.js', '/%2e%2e/.env', '/.env', '/server/index.js']) assert.equal((await fetch(`http://${host}${path}`)).status, 404, path);
   assert.equal((await fetch(`http://${host}/`, { method: 'POST' })).status, 405);
 });

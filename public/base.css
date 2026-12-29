@@ -71,6 +71,5 @@ button:disabled { background: #d8dcd9; color: #565c64; cursor: default; }
 details[open] > :not(summary) { animation: appear .3s; }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
-  @view-transition { navigation: auto; } /* one page fades into the next */
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
