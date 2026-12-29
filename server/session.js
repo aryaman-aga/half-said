@@ -104,6 +104,7 @@ export class Session {
   #letter; // what the letter being answered says
   #hasLetter = false; // until a photo is given, the reply page writes an email like the email page
   #elsewhere; // what they were last told belongs on another page
+  #isNumberLost = false; // the line on screen says that a number went nowhere
   #template; // the letter with blanks they chose: { type, knowsMe }
   #told = ''; // everything said for it, with the questions it was asked
   talking = false;
@@ -125,6 +126,7 @@ export class Session {
     this.talking = true;
     this.#page = page;
     this.#elsewhere = undefined;
+    this.#isNumberLost = false;
     this.#day = { today, language };
     this.#later('talk', TALK_MS, () => this.stop('time'));
     if (typed) return;
@@ -345,8 +347,8 @@ export class Session {
       if (settle && closing(words).me) this.#signedOff = openLetter(next);
       if (settle) this.#settle(next, raw, words, reading.count);
       if (settle && isLost && !Object.values(next.papers.form?.blanks ?? {}).some(({ value }) => /NUM\d/.test(value) && words.includes(value.match(/NUM\d+/)[0]))) {
-        this.send({ type: 'trouble', message: NO_PLACE });
-      }
+        this.#numberLost(true);
+      } else if (settle && changes.some(({ id, value }) => id === 'form' && digitsIn(this.#numbers.restore(value)).length >= 3)) this.#numberLost(false);
       if (settle && elsewhere !== this.#elsewhere) {
         this.#elsewhere = elsewhere;
         this.send({ type: 'trouble', message: elsewhere ? `${elsewhere} have their own page. Open it from the front page.` : '' });
@@ -490,6 +492,12 @@ export class Session {
     const asked = this.#asking.text && this.#asking.field;
     const blank = String(asked?.n);
     return asked?.kind === 'number' && !changes.some((c) => c.id === 'form' && c.blank === blank) ? { ...change, blank } : undefined;
+  }
+
+  /** Says that a number went nowhere, and takes the note back once a number has its blank. */
+  #numberLost(isLost) {
+    if (isLost || this.#isNumberLost) this.send({ type: 'trouble', message: isLost ? NO_PLACE : '' });
+    this.#isNumberLost = isLost;
   }
 
   /** Asks about a message nobody asked to have written once more, with only the form on the desk. The real model finds the blank then. */
@@ -664,7 +672,10 @@ export class Session {
   }
 
   /** The person typed in a blank. What they typed stays in the browser. */
-  hand(id, blank) { this.#touch(id, (paper) => { if (!paper.hand.includes(blank)) paper.hand.push(blank); }); }
+  hand(id, blank) {
+    this.#touch(id, (paper) => { if (!paper.hand.includes(blank)) paper.hand.push(blank); });
+    if (id === 'form') this.#numberLost(false);
+  }
 
   lock(id, on) {
     this.#touch(id, (paper) => { paper.locked = on; delete paper.dropped; });
@@ -785,7 +796,7 @@ export class Session {
         if (fit) changes.push(fit); else isLost = true;
       });
       if (run !== this.#forms) return;
-      if (isLost) this.send({ type: 'trouble', message: NO_PLACE });
+      if (isLost) this.#numberLost(true);
       const empty = changes.filter((change) => !this.#base.papers.form.blanks[change.blank]); // never over something newer
       this.#base = mark(this.#base, apply(this.#base, empty), true);
       this.#show(mark(this.#shown, apply(this.#base, this.#last.changes)));
@@ -806,6 +817,7 @@ export class Session {
     this.#asking.done.add(field.n);
     Object.assign(this.#asking, { text: field.ask, field });
     this.send({ type: 'ask', n: field.n, text: field.ask });
+    this.#isNumberLost = false; // the question took its place
     if (this.#ear) try {
       for await (const pcm of await this.sarvam.speak(field.ask, this.#day.language, AbortSignal.any([this.#gone.signal, AbortSignal.timeout(DRAFT_MS)]))) {
         if (this.#ear) this.sendAudio(pcm);

@@ -1293,3 +1293,41 @@ test('"आधार नंबर", a pause, then the digits: they go there, even
   assert.equal(value('form', '2'), undefined);
   assert.ok(!sent.some((m) => m.type === 'trouble' && m.message));
 });
+
+/** What the line above the typing box says: the last note or question. */
+const line = (sent) => { const m = sent.findLast(({ type }) => type === 'trouble' || type === 'ask'); return m?.message ?? m?.text; };
+
+test('the note about a number that went nowhere goes once a number has its blank, and not before', async (t) => {
+  const { fake, session, sent, value } = await setup(t, { names: phones });
+  await session.form(PHONES);
+  const says = async (words, read) => { fake.read = () => read; session.say(words); await wait(260); };
+  await says('Arun Kumar.', 'form.1=Arun Kumar');
+  await says('98765432101', 'form.2=NUM1');
+  assert.match(line(sent), /not what it is for/);
+  await says('papa ka naam Ajith', 'form.2=Ajith');
+  assert.match(line(sent), /not what it is for/, 'the number is still missing');
+  await says('phone number 98765432101', 'form.3=NUM1');
+  assert.equal(value('form', '3'), '98765432101');
+  assert.equal(line(sent), '');
+});
+
+test('the note about a number goes when they type in the form instead', async (t) => {
+  const { fake, session, sent } = await setup(t, { names: phones });
+  await session.form(PHONES);
+  fake.read = () => 'form.2=NUM1';
+  session.say('98765432101');
+  await wait(260);
+  assert.match(line(sent), /not what it is for/);
+  session.hand('form', '3');
+  assert.equal(line(sent), '');
+});
+
+test('taking back the note about a number never wipes the question that came after it', async (t) => {
+  const { fake, session, sent, until } = await asked(t, { read: () => 'form.2=NUM1' });
+  fake.final('98765432101.');
+  await until(() => sent.some((m) => m.type === 'trouble' && /not what it is for/.test(m.message)));
+  await until(() => sent.at(-1).type === 'asked' && line(sent) !== sent.find((m) => m.type === 'ask').text, 'the next question');
+  const question = line(sent);
+  session.hand('form', '4');
+  assert.equal(line(sent), question);
+});
