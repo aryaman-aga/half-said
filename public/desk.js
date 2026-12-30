@@ -9,6 +9,8 @@ export const keep = (key, value) => { try { localStorage.setItem(key, value); } 
 const nameKey = (name) => name.trim().toLowerCase();
 
 let socket;
+let reopen; // opens a connection for a page that let its own go. Not once there is work that a new one would not know
+let usedAt = 0; // when they last did anything
 const changed = new Set();
 let addresses = {};
 try { addresses = JSON.parse(recall(ADDRESSES)) ?? {}; } catch { /* start again */ }
@@ -29,25 +31,63 @@ export const desk = {
 export const onChange = (run) => changed.add(run);
 export const refresh = () => changed.forEach((run) => run());
 export const tell = (message) => {
+  usedAt = Date.now();
+  if (!socket) reopen?.();
   const send = () => socket.send(JSON.stringify(message));
   if (socket?.readyState === WebSocket.OPEN) send();
   else if (socket?.readyState === WebSocket.CONNECTING) socket.addEventListener('open', send, { once: true }); // a quick tap on a slow connection
 };
-export const sendSound = (samples) => { if (socket?.readyState === WebSocket.OPEN) socket.send(samples); };
+export const sendSound = (samples) => { usedAt = Date.now(); if (socket?.readyState === WebSocket.OPEN) socket.send(samples); };
+
+const IDLE_MS = 30 * 60_000;
+const AGAIN_MS = 2_000;
+const MOVES = 45; // tries to move, 90 s. By then the host has cut the old connection, even if it still looks open, as it does when a laptop wakes
 
 export function connect({ onMessage, onSound, onLost }) {
-  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/desk`);
-  socket.binaryType = 'arraybuffer';
-  socket.onmessage = ({ data }) => {
-    if (typeof data !== 'string') return onSound(new Int16Array(data));
-    const m = JSON.parse(data);
-    if (m.type === 'desk') { desk.papers = m.papers; desk.early = m.early; takeHeard(); }
-    if (m.type === 'draft') takeDraft(m);
-    if (m.type === 'fresh') clear();
-    onMessage(m);
-    refresh();
-  };
-  socket.onclose = onLost;
+  let moves = 0;
+  function open(back = '') {
+    const next = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/desk${back && `?back=${back}`}`);
+    next.binaryType = 'arraybuffer';
+    let isSeated = false;
+    next.onmessage = ({ data }) => {
+      if (typeof data !== 'string') return onSound(new Int16Array(data));
+      const m = JSON.parse(data);
+      if (m.type === 'seat') { isSeated = true; return sit(next, m); }
+      if (m.type === 'desk') { desk.papers = m.papers; desk.early = m.early; takeHeard(); }
+      if (m.type === 'draft') takeDraft(m);
+      if (m.type === 'fresh') clear();
+      onMessage(m);
+      refresh();
+    };
+    next.onclose = () => {
+      if (next === socket) return lose();
+      if (!isSeated) setTimeout(move, AGAIN_MS, back); // refused by a machine that does not know them. The old one still works
+    };
+    return next;
+  }
+  function lose() {
+    socket = null;
+    if (!usedAt) return;
+    reopen = null;
+    onLost();
+  }
+  /** The host cuts every connection after a few minutes, so the page moves to a new one before that. The server keeps the work. */
+  function move(key) {
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    if (!usedAt) { const old = socket; socket = null; return old.close(); } // a forgotten tab must not use up the hours of the free plan
+    if (Date.now() - usedAt > IDLE_MS) return void setTimeout(move, AGAIN_MS, key); // the same, half an hour after they stopped, unless they come back before it is cut
+    if (++moves > MOVES) return lose();
+    open(key);
+  }
+  function sit(next, { key, ms }) {
+    const old = socket;
+    socket = next;
+    moves = 0;
+    if (old !== next) setTimeout(() => old.close(), 1_000); // the last messages may still be on their way
+    setTimeout(() => { if (socket === next) move(key); }, ms);
+  }
+  reopen = () => { socket = open(); };
+  reopen();
 }
 
 /** A letter written again replaces the old one when it is finished, so the text never blinks out and retypes itself. */

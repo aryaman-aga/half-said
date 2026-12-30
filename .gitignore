@@ -2,3 +2,5 @@ node_modules/
 .env
 .DS_Store
 front/
+.vercel
+.env.local

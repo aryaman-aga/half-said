@@ -1,4 +1,5 @@
 // Serves the page and joins each browser to its own desk. Five people can talk at once, the rest wait.
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
@@ -20,13 +21,14 @@ const HEADERS = {
   'x-content-type-options': 'nosniff',
   'cache-control': 'no-cache',
 };
-const LIMITS = { atOnce: 5, talksPerVisitor: 15, talksPerDay: 150, formsPerVisitor: 8, formsPerDay: 80, trustProxy: false };
+const LIMITS = { atOnce: 5, talksPerVisitor: 15, talksPerDay: 150, formsPerVisitor: 8, formsPerDay: 80, trustProxy: false, moveMs: 0 };
 const PER_MINUTE = { read: 45, draft: 10 }; // Sarvam 105B allows 60 a minute for the whole account
 const AUDIO_BYTES_PER_MS = 32; // 16 kHz, 16-bit, mono
 const AUDIO_HEAD_START_MS = 5_000;
 const MAX_MESSAGE = 6 * 1024 * 1024; // two photos of a page
 const MAX_TEXT = 2_000;
 const MAX_BLANKS = 90;
+const { PORT = 3001 } = process.env;
 const COUNT_MS = 5_000; // what a signed-in person used is added up this often, not at every call
 const PING_MS = 25_000; // keeps hosting proxies from closing a quiet socket
 
@@ -44,6 +46,7 @@ const isBlanks = (list) => Array.isArray(list) && list.length > 0 && list.length
 export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUNT_MS, budget = new Budget(PER_MINUTE) }) {
   const limits = { ...LIMITS, ...given };
   const line = []; // everyone who wants to talk. The first `atOnce` are talking
+  const seats = new Map(); // key to the visitor who may go on over a new connection, for a host that cuts each one after a few minutes
   let day = '';
   let used = { talk: new Map(), form: new Map() }; // visitor to count. In memory only, and forgotten every day
 
@@ -101,7 +104,12 @@ export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUN
     },
   });
 
-  wss.on('connection', (ws, req) => {
+  wss.on('connection', (first, req) => {
+    first.on('error', () => {}); // 'close' always follows
+    const back = new URL(req.url, 'http://here').searchParams.get('back');
+    if (back) return seats.has(back) ? seats.get(back)(first) : first.close(4404); // the page tries again, or keeps the one it has
+    let ws;
+    const key = randomUUID();
     const visitor = visitorOf(req);
     const send = (message) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
     let person; // read again at every "New email", since they may have changed how it should sound
@@ -147,7 +155,7 @@ export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUN
       if (line.length <= limits.atOnce) me.begin(); else send({ type: 'queue', ahead: line.length - limits.atOnce });
     }
 
-    ws.on('message', (data, isBinary) => {
+    const hear = (data, isBinary) => {
       if (isBinary) {
         // Listening is billed by length, so take no more than real time.
         const now = Date.now();
@@ -204,11 +212,18 @@ export function createApp({ sarvam, limits: given = {}, accounts, countMs = COUN
         case 'redraft': return isPaper ? session.redraft(m.id) : undefined;
         case 'field': return isNumber(m.n) && isText(m.label, 80) && m.label.trim() ? session.field(m.n, m.label.trim()) : undefined;
       }
-    });
-    ws.on('error', () => {}); // 'close' always follows
-    ws.on('close', () => { session.close(); leave(me); });
-    ws.alive = true;
-    ws.on('pong', () => { ws.alive = true; });
+    };
+    function sit(next) {
+      ws = next;
+      next.on('message', hear);
+      next.on('close', () => { if (ws === next) { seats.delete(key); session.close(); leave(me); } });
+      next.alive = true;
+      next.on('pong', () => { next.alive = true; });
+      if (!limits.moveMs) return;
+      seats.set(key, sit);
+      send({ type: 'seat', key, ms: limits.moveMs });
+    }
+    sit(first);
   });
 
   const heartbeat = setInterval(() => {
@@ -230,9 +245,10 @@ async function openDatabase(connectionString) {
   return pool;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+/** The app as its settings say. Also what Vercel runs, see api/index.js. */
+export async function fromSettings() {
   const key = process.env.SARVAM_API_KEY?.trim(); // hosts' settings pages often add a line break
-  const { SARVAM_BASE: base, PORT = 3001, TRUST_PROXY } = process.env;
+  const { SARVAM_BASE: base, TRUST_PROXY } = process.env;
   if (!key) {
     console.error('No Sarvam key. Copy .env.example to .env, put your key in it, then start again.');
     process.exit(1);
@@ -242,7 +258,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     if (!Number.isInteger(n) || n < 0) { console.error(`${name} must be a whole number.`); process.exit(1); }
     return n;
   };
-  const { DATABASE_URL, RENDER_EXTERNAL_URL } = process.env; // Render sets the last one itself
+  const { DATABASE_URL, RENDER_EXTERNAL_URL, VERCEL, VERCEL_PROJECT_PRODUCTION_URL } = process.env; // the hosts set the last three themselves
   const hasAccounts = Boolean(DATABASE_URL);
   const service = (name) => {
     const [id, secret] = ['ID', 'SECRET'].map((part) => process.env[`${name}_CLIENT_${part}`]?.trim());
@@ -253,17 +269,22 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     accounts: hasAccounts ? createAccounts({
       db: await openDatabase(DATABASE_URL.trim()),
       google: service('GOOGLE'),
-      origin: RENDER_EXTERNAL_URL || `http://localhost:${PORT}`,
+      origin: RENDER_EXTERNAL_URL || (VERCEL_PROJECT_PRODUCTION_URL ? `https://${VERCEL_PROJECT_PRODUCTION_URL}` : `http://localhost:${PORT}`),
     }) : undefined,
     limits: {
       talksPerVisitor: limit('MAX_TALKS_PER_VISITOR', LIMITS.talksPerVisitor),
       talksPerDay: limit('MAX_TALKS_PER_DAY', LIMITS.talksPerDay),
       formsPerVisitor: limit('MAX_FORMS_PER_VISITOR', LIMITS.formsPerVisitor),
       formsPerDay: limit('MAX_FORMS_PER_DAY', LIMITS.formsPerDay),
-      trustProxy: TRUST_PROXY === '1',
+      trustProxy: TRUST_PROXY === '1' || Boolean(VERCEL),
+      moveMs: VERCEL ? 200_000 : 0, // it cuts every connection after 300 s, and a hidden tab may be a minute late
     },
   });
   // One person's fault must not end everyone else's talk. Only where it happened is logged, never what was said.
   process.on('unhandledRejection', (error) => console.error('A talk went wrong', error?.stack?.split('\n').filter((line) => line.startsWith('    at ')).slice(0, 4).join('\n')));
-  app.listen(PORT, () => console.log(`Half-Said is ready: http://localhost:${PORT}${hasAccounts ? ', with accounts' : ''}`));
+  return app;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  (await fromSettings()).listen(PORT, () => console.log(`Half-Said is ready: http://localhost:${PORT}${process.env.DATABASE_URL ? ', with accounts' : ''}`));
 }

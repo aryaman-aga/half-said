@@ -30,6 +30,79 @@ test('what is sent before the connection opens arrives once it does, in order', 
   assert.equal(sent.length, 3, 'nothing is sent once the connection is lost');
 });
 
+/** A page's own copy of desk.js, with a clock the test turns and connections it answers for. */
+async function openLine(t, name) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const made = [];
+  class FakeSocket extends EventTarget {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    readyState = 1;
+    sent = [];
+    constructor(url) { super(); this.back = new URL(url).searchParams.get('back'); made.push(this); }
+    send(text) { this.sent.push(JSON.parse(text).type); }
+    close() { if (this.readyState === 3) return; this.readyState = 3; this.onclose({}); }
+    seat() { this.onmessage({ data: JSON.stringify({ type: 'seat', key: 'k', ms: 200_000 }) }); }
+  }
+  Object.assign(globalThis, { WebSocket: FakeSocket, location: { protocol: 'https:', host: 'x' } });
+  const { connect, tell } = await import(`../public/desk.js?${name}`);
+  const line = { made, tell, lost: 0, pass: (ms) => t.mock.timers.tick(ms) };
+  connect({ onMessage() {}, onSound() {}, onLost() { line.lost++; } });
+  return line;
+}
+
+test('the page moves to a new connection in time, and keeps the old one until then', async (t) => {
+  const line = await openLine(t, 'moves');
+  const { made, tell, pass } = line;
+  made[0].seat();
+  tell({ type: 'talk' });
+  pass(200_000);
+  assert.equal(made[1].back, 'k');
+  tell({ type: 'say' });
+  assert.deepEqual(made[0].sent, ['talk', 'say'], 'the old one is used until the new one is ready');
+  made[1].close();
+  pass(2_000);
+  assert.equal(made[2].back, 'k', 'refused, so it tries again');
+  made[2].seat();
+  tell({ type: 'stop' });
+  assert.deepEqual(made[2].sent, ['stop']);
+  pass(1_000);
+  assert.equal(made[0].readyState, 3, 'the old one is let go');
+  pass(199_000);
+  made[3].seat();
+  for (let i = 0; i < 5; i++) pass(2_000);
+  assert.deepEqual([made.length, line.lost], [4, 0], 'letting go of the old one asks for nothing new');
+  pass(190_000);
+  for (let i = 4; i < made.length && i < 200; i++) { made[i].close(); pass(2_000); }
+  assert.ok(made.length < 60, `after a laptop sleeps, the old connection only looks open: it stops asking, ${made.length}`);
+  assert.equal(line.lost, 1, 'work that cannot be reached any more is told, once');
+  const before = made.length;
+  tell({ type: 'say' });
+  made[3].close();
+  assert.deepEqual([made.length, line.lost], [before, 1], 'and nothing new is opened that would not know the work');
+});
+
+test('a page nobody uses lets its connection go, and opens one when it is needed', async (t) => {
+  const line = await openLine(t, 'unused');
+  const { made, tell, pass } = line;
+  made[0].seat();
+  pass(200_000);
+  assert.deepEqual([made.length, made[0].readyState, line.lost], [1, 3, 0], 'a forgotten tab must not use up the hours of the free plan');
+  pass(3_600_000);
+  tell({ type: 'talk' });
+  assert.deepEqual([made.length, made[1].back, made[1].sent], [2, null, ['talk']]);
+  made[1].seat();
+  for (let i = 1; i < 30 && made.length === i + 1; i++) { pass(200_000); made[i + 1]?.seat(); pass(1_000); }
+  assert.ok(made.length >= 9 && made.length <= 12, `half an hour after they last did anything it stops moving: ${made.length}`);
+  const before = made.length;
+  tell({ type: 'say' });
+  pass(2_000);
+  assert.equal(made.length, before + 1, 'back just in time, so it moves after all');
+  made.at(-1).seat();
+  made.at(-1).close();
+  assert.equal(line.lost, 1, 'there was work on it, so they are told');
+});
+
 test('the separate front page opens the live app, and keeps no half-working copy of it', (t) => {
   const out = mkdtempSync(join(tmpdir(), 'front-'));
   t.after(() => rmSync(out, { recursive: true }));
@@ -37,13 +110,15 @@ test('the separate front page opens the live app, and keeps no half-working copy
   const page = readFileSync(join(out, 'index.html'), 'utf8');
   const links = [...page.matchAll(/<a class="button[^>]*>/g)].map(([tag]) => tag);
   assert.equal(links.length, 8);
-  assert.match(page, /<a class="button on-mat" href="account\/">Sign in<\/a>/);
-  assert.match(page.slice(0, page.indexOf('</section>')), /href="form\/"[^]*href="email\/"[^]*href="reply\/"/, 'all three at the top');
-  for (const tag of links) assert.match(tag, /href="(form|email|date|reply|account)\/">$/, 'in the same tab, to a waiting page of its own');
-  for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg', 'form/index.html', 'email/index.html', 'date/index.html', 'reply/index.html', 'account/index.html', 'sample-letter.svg', 'waking.js', 'wake.js']) assert.ok(existsSync(join(out, file)), file);
+  assert.match(page, /<a class="button on-mat" href="https:\/\/half-said-app\.vercel\.app\/account">Sign in<\/a>/);
+  assert.match(page.slice(0, page.indexOf('</section>')), /app\/form"[^]*app\/email"[^]*app\/reply"/, 'all three at the top');
+  for (const tag of links) assert.match(tag, /href="https:\/\/half-said-app\.vercel\.app\/(form|email|date|reply|account)">$/, 'in the same tab, to the app itself');
+  for (const file of ['home.js', 'home.css', 'base.css', 'icon.svg', 'sample-form.svg', 'form/index.html', 'email/index.html', 'date/index.html', 'reply/index.html', 'account/index.html', 'sample-letter.svg']) assert.ok(existsSync(join(out, file)), file);
   for (const file of ['desk.html', 'account.html', 'account.js', 'privacy.html']) assert.ok(!existsSync(join(out, file)), file);
-  const waiting = readFileSync(join(out, 'email/index.html'), 'utf8');
-  for (const [, link] of waiting.matchAll(/(?:href|src)="([^"]+)"/g)) assert.match(link, /^(?:\/|https:)/, 'it sits one folder down');
+  const moved = readFileSync(join(out, 'email/index.html'), 'utf8');
+  assert.match(moved, /http-equiv="refresh" content="0; url=https:\/\/half-said-app\.vercel\.app\/email"/);
+  assert.match(moved, /<a href="https:\/\/half-said-app\.vercel\.app\/email">/, 'for readers that do not follow the first');
+  for (const [, link] of moved.matchAll(/(?:href|src)="([^"]+)"/g)) assert.match(link, /^(?:\/|https:)/, 'it sits one folder down');
 });
 
 test('the privacy page opens on both addresses, and can be reached from every page', (t) => {
@@ -54,7 +129,7 @@ test('the privacy page opens on both addresses, and can be reached from every pa
   const page = readFileSync(join(out, 'privacy/index.html'), 'utf8');
   const links = [...page.matchAll(/(?:href|src)="([^"]+)"/g)].map(([, link]) => link);
   for (const link of links) assert.match(link, /^(?:\/|https:|#)/, 'it sits one folder down');
-  assert.ok(links.includes('/account/'), 'to the page that waits for the app');
+  assert.ok(links.includes('https://half-said-app.vercel.app/account'));
   for (const file of ['index', 'desk', 'account']) assert.match(readFileSync(`public/${file}.html`, 'utf8'), /href="privacy"/, file);
 });
 
@@ -73,21 +148,6 @@ test('the data law section names its gaps, and people are told who hears them be
   assert.doesNotMatch(page, /complian/i, 'nobody has certified it');
   const desk = readFileSync('public/desk.html', 'utf8');
   assert.match(desk.slice(0, desk.indexOf('id="mic"')), /Sarvam, which hears you/);
-});
-
-test('the waiting page goes to the app with what was picked, once the app is up', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const pictures = [];
-  let at;
-  Object.assign(globalThis, {
-    Image: class { constructor() { pictures.push(this); } },
-    location: { pathname: '/email/', replace: (link) => { at = link; } },
-  });
-  await import('../public/waking.js');
-  assert.match(pictures[0].src, /^https:\/\/half-said\.onrender\.com\/icon\.svg\?/);
-  assert.equal(at, undefined);
-  pictures[0].onload();
-  assert.equal(at, 'https://half-said.onrender.com/email');
 });
 
 test('a page is for what its address says, and for the form when that says nothing it knows', () => {

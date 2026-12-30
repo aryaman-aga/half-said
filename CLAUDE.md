@@ -43,7 +43,8 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | Tested on a real phone | `/email` on an iPhone, three times on 28 Dec, by the user |
 | Four form pictures sent by the user (29 Dec) | pictures from the web, not phone photos. Real models, typed. Job application: 31 of 31 blanks named, every answer right. Insurance: 37 of 37 named (21 blanks found before). Order form: 69 found, with a table, where before every cell was called "office". Answers there still differ from run to run: once "Ship to the same address" went into "Ship'd", and the quantity is often lost. A 256 pixel thumbnail: 11 blanks found of about 25, and the page says the picture is very small |
 | Git repo | public, [aryaman-aga/half-said](https://github.com/aryaman-aga/half-said), first commit 25 Dec |
-| Deployed | **yes (26 Dec): https://half-said.onrender.com**, on Render. Sample form, a corrected class and an email that switched from Ravi to Priya all worked there, by typing. The front page, **https://halfsaid.onrender.com**, opened the really sleeping app by itself after 14.5 s (tried once) |
+| Moving to Vercel (30 Dec) | **online: https://half-said-app.vercel.app.** Asked for by the user after the deadline, because the app on Render sleeps. With real Sarvam there: the README's five steps right, the sample form read in 4.5 s, and a recorded Bulbul voice heard word for word while the connection was changed mid-sentence. **Not tried:** Google sign-in there, a real microphone, a real phone **The submitted link, https://halfsaid.onrender.com, has opened it since 30 Dec, 16:50 IST,** first by one setting in Render, then by this code |
+| Deployed on Render first (26 Dec) | **https://half-said.onrender.com**, still running as the old address, and it sleeps. Sample form, a corrected class and an email that switched from Ravi to Priya all worked there, by typing. The front page, **https://halfsaid.onrender.com**, never sleeps |
 
 **Next:** a Hindi speaker reads `public/letters.js`, then a real phone photo of a paper form.
 
@@ -79,10 +80,10 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 | `public/idle.js` | logs out after 30 minutes without use, across tabs |
 | `server/index.js` | page files, the desk socket, the queue, spending limits |
 | `public/index.html`, `home.css`, `home.js` | the front page |
-| `scripts/build-front.js` | copies the front page to `front/` for its own address, with its buttons opening the waiting page |
+| `scripts/build-front.js`, `moved.html` | copies the front page to `front/` for its own address, with its buttons opening the app on Vercel, and pages there that pass old links on |
+| `vercel.json`, `api/index.js` | how Vercel runs the app: pages straight from `public/`, talking and accounts through `api/index.js` |
 | `public/desk.html`, `style.css`, `app.js` | the desk and the talking strip |
 | `public/which.js` | which of the four pages this is, from its address (`/form`, `/email`, `/date` or `/reply`, all `desk.html`), set before anything is drawn |
-| `public/wake.js`, `waking.html`, `waking.js` | wake the sleeping app, and the page that waits for it, copied to `/form/`, `/email/`, `/date/`, `/reply/` and `/account/` on the separate front page |
 | `public/account.html`, `account.css`, `account.js` | the account page: past papers, sign-off, usage, pricing |
 | `public/privacy.html` | what is kept, where and for how long. Its styles are in `home.css` |
 | `public/me.js` | who is signed in, and sending their account a copy of a finished paper |
@@ -105,7 +106,7 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 4. **Anything typed into a blank stays in the browser, unless they sign in** (rule 6). ID, bank and card boxes ask to be typed. If a long number is spoken, it is held back until it ends, then swapped for a placeholder before a language model sees it.
 5. **The filled page never goes to Sarvam.** Only the blank form photo does.
 6. **Signed out, nothing is saved on the server.** The browser remembers the name they sign with and the email addresses they use, and, only after they say yes, their own name, phone and address. Signed in, the account keeps finished emails, and filled forms **without ID, bank and card numbers** (`isPrivate`). No transcript or paper text ever goes into logs.
-7. **The Sarvam key, the Google secret and the database address live only in `.env`** and in Render's settings.
+7. **The Sarvam key, the Google secret and the database address live only in `.env`** and in Vercel's and Render's settings.
 8. **Never look like an official Sarvam product**, and never claim to be the first.
 
 ## Decisions
@@ -202,14 +203,20 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **Google's server flow, not its button script.** No outside script runs on our pages, so the CSP stays as it was.
 - **Saved emails say "Opened in Gmail", never "Sent".** The app cannot see whether Send was pressed.
 - **Prices are ideas, nothing is charged.** Measured on 27 Dec with nothing cached: an email about ₹0.06 of models, a form ₹0.79. With talking and GST, about ₹0.36 and ₹2.32. Limits per plan are not built.
-- **Hosted on Render's free plan in Singapore.** Every push to `main` goes live by itself. Settings live in Render, not in the repo: `SARVAM_API_KEY`, `TRUST_PROXY=1`, `MAX_TALKS_PER_DAY=60`, `MAX_FORMS_PER_DAY=40`, and for accounts `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
-- **The front page also has its own free Render static site, https://halfsaid.onrender.com, which never sleeps. That is the link to share.** Build command `node scripts/build-front.js`, publish folder `front`. It wakes the app while people read. A button pressed too soon opens a waiting page, which goes on to the app by itself.
+- **The old address runs on Render's free plan in Singapore.** Every push to `main` goes live there by itself, but not on Vercel. Settings live in Render, not in the repo: `SARVAM_API_KEY`, `TRUST_PROXY=1`, `MAX_TALKS_PER_DAY=60`, `MAX_FORMS_PER_DAY=40`, and for accounts `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+- **The front page also has its own free Render static site, https://halfsaid.onrender.com, which never sleeps. That is the link to share, and the one that was submitted.** Build command `node scripts/build-front.js`, publish folder `front`. Its buttons go straight to the app on Vercel.
+- **Vercel runs the whole app, not only the pages** (30 Dec, the user asked for the front end). With only the pages there, talking would still wait up to a minute for Render. While Render's app sleeps, it also answers `/robots.txt` with "disallow all", so careful robots never see the app.
+- **A page moves to a new connection every 200 s** (`moveMs`, `seat` in `index.js` and `desk.js`), because Vercel's free plan cuts each one after 300 s. The server keeps the work, and the old connection is used until the new one is in. A page nobody has used, or not for 30 minutes, lets its connection go: open ones cost about 2 GB of memory each hour, the free plan gives 360 GB-hours a month, and over it Vercel pauses every site in the account.
 - **The app does not ping itself to stay awake.** Render's acceptable use policy bans getting around usage limits, and staying awake all month would use 744 of the 750 free hours that all the user's Render apps share.
 
 ## Gotchas
 
 - **Render's free plan sleeps after 15 quiet minutes**, takes up to a minute to wake (14.5 s the one time it was timed), and waking or deploying sets the daily limits back to zero, because they are counted in memory.
 - **A Render update can hang, and the app is down while it does.** On 27 Dec it sat at "Deploying..." for 7 minutes, before running any of our code. Cancelling it and choosing Manual Deploy, "Deploy latest commit" fixed it in 33 s. So after every push, check that the app itself answers, not only the front page.
+- **Vercel is not joined to GitHub.** Put it up with `vercel deploy --prod` from a clean copy without `.env`. For a few seconds after that the old version still answers, and whoever is talking loses the connection within five minutes, because a visitor cannot move to another version.
+- **On Vercel the daily limits and the queue are counted on each machine,** and start again when it does. If many people come at once it may start a second machine, so the limits are looser than on Render.
+- **`vercel.json` repeats the headers of `server/index.js`,** because Vercel serves the pages itself. A test fails when they differ.
+- **Vercel can refuse a move** when it reaches a machine that does not know the visitor. The page tries again every 2 s until the old connection ends.
 - **Wrong passwords are counted in memory,** so a deploy or a sleep forgets them. Fine for one server.
 - **After "New email" the papers are numbered from 1 again,** so `keepCopy` puts `desk.round` in the key. Without it, the next email replaced the last one in the account.
 - **A number said in an email is saved with it.** Only forms leave out ID, bank and card numbers, so never promise it for emails.
@@ -220,7 +227,6 @@ Talk once, and a photographed paper form, the email that carries it and calendar
 - **The tone of an email goes beside the message, not in the rules** (`formalIn`). In the rules, "my daughter" became "her daughter". The English greeting is quoted for English only, because it turned a Tamil letter English.
 - **Real Gemma puts Japanese letters in some Odia questions** (3 of 4). `parseNames` drops such a question, so that blank is not asked aloud.
 - **Reading a form is as slow as Sarvam's Document AI is that day:** 3.2 s in all on 25 Dec, 13.7 s on 26 Dec, when Document AI alone took 8 to 9 s. After 15 s Gemma goes on without the print. People can talk meanwhile. On 29 Dec, 5 to 7 s.
-- **A sleeping app holds a picture request until it is awake.** Asked for before the front page has loaded, that kept the browser calling the page unfinished, so `wake` starts on `load`.
 - **The connection takes about half a second to open on the live site.** `tell` holds messages until then. It used to drop them, so a quick tap on "Use a sample form" waited forever. Localhost hides this.
 - **Real 105B mixes up lists and notes.** It answered `note1.as=3 litre doodh ; 3 kilo atta` for a list and `note1.as=list` for a note, so `as` is dropped or wrong and list lines are lost. The stand-in never does this, so `npm test` cannot catch it.
 - **Real 105B is bad at looking things up, good at copying.** It put "Friday" on the wrong date 5 times in 6, and mixed up box numbers. So it only names the day and `dayOf` works out the date, and it copies "Father's name [form.3]" with the name first. A bare weekday is the next one, never today. "Agle Friday" is the Friday of next week.

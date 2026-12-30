@@ -115,9 +115,9 @@ footer a { color: inherit; padding-block: .3rem; text-underline-offset: .2em; }
 .register dl > div { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 8fr); }
 .register .goes { color: var(--red); }
 
-/* the page that waits for the app: a shop slip on an empty mat */
-.waking { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
-.waking main { display: grid; place-items: center; padding: 1rem var(--side) 20vh; }
+/* the page that passes people on to the app (scripts/moved.html): a shop slip on an empty mat */
+.moved { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
+.moved main { display: grid; place-items: center; padding: 1rem var(--side) 20vh; }
 .slip { padding: 1.5rem 2rem; background: var(--slip); color: var(--print); font-size: var(--large); border-bottom: 2px solid var(--slip-line); }
 .slip h1 { font-size: var(--title); margin-bottom: .4rem; }
 

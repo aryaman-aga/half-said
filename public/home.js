@@ -1,5 +1,4 @@
 // Plays the front page's two sentences. Without this script the finished form is simply shown.
-import { APP, wake } from './wake.js';
 
 const $ = (selector) => document.querySelector(selector);
 const WORD_MS = 240; // about how fast people talk
@@ -61,12 +60,6 @@ for (const choice of choices) choice.onclick = () => { pick(choice.dataset.scene
 pick('form');
 if (isStill) replay.textContent = 'Play';
 else document.fonts.ready.then(play);
-
-// This page also has an address of its own (scripts/build-front.js), because the app sleeps when nobody is using it.
-// There, the buttons open a waiting page. Wake the app while they read, and once it is up the buttons go straight to it.
-const buttons = document.querySelectorAll('a[href$="/"]:not(.brand)'); // only that copy's links end in a slash
-const direct = () => { for (const button of buttons) button.href = APP + button.getAttribute('href').slice(0, -1); };
-if (buttons.length) addEventListener('load', () => wake(direct)); // any sooner, and the browser calls this page unfinished until the app is up
 
 // On its own address the front page cannot tell who is signed in.
 const account = $('header a[href=account]');

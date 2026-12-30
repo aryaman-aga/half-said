@@ -21,8 +21,8 @@ async function setup(t, limits, options) {
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
   const host = `127.0.0.1:${app.address().port}`;
   t.after(() => { fake.close(); app.closeAllConnections(); app.close(); });
-  async function join(headers = {}) {
-    const ws = new WebSocket(`ws://${host}/desk`, { origin: `http://${host}`, headers });
+  async function join(headers = {}, query = '') {
+    const ws = new WebSocket(`ws://${host}/desk${query}`, { origin: `http://${host}`, headers });
     const got = [];
     ws.on('message', (data, isBinary) => got.push(isBinary ? { type: 'sound', data } : JSON.parse(data)));
     await once(ws, 'open');
@@ -246,4 +246,38 @@ test('a letter with blanks can be chosen, and only one we have', async (t) => {
   tell({ type: 'template', name: 'leave' });
   await until('desk', (m) => m.papers.filled1.type === 'leave');
   assert.ok(!JSON.stringify(got).includes('constructor'));
+});
+
+test('a talk goes on over a new connection, for a host that cuts each one after a few minutes', async (t) => {
+  const { host, join } = await setup(t, { moveMs: 240_000 });
+  const first = await join();
+  const { key, ms } = await first.until('seat');
+  assert.equal(ms, 240_000);
+  first.tell({ ...TALK, typed: true });
+  await first.until('talking');
+  first.tell({ type: 'say', text: 'email Ravi about fees,' });
+  await first.until('desk', (m) => m.papers.mail1);
+  const next = await join({}, `?back=${key}`);
+  assert.equal((await next.until('seat')).key, key, 'the same place, to be moved again later');
+  first.ws.close();
+  await once(first.ws, 'close');
+  next.tell({ type: 'say', text: 'no wait, Priya' });
+  const { papers } = await next.until('desk', (m) => m.papers.mail1?.blanks.to.value === 'Priya');
+  assert.deepEqual(Object.keys(papers), ['mail1'], 'the same email, not a second one');
+  const stranger = new WebSocket(`ws://${host}/desk?back=made-up`, { origin: `http://${host}` });
+  stranger.on('open', () => stranger.send(Buffer.alloc(7 * 1024 * 1024))); // more than is allowed, and it must not stop the app for everyone
+  assert.equal((await once(stranger, 'close'))[0], 4404);
+  next.ws.close();
+  await once(next.ws, 'close');
+  await wait(20);
+  const late = new WebSocket(`ws://${host}/desk?back=${key}`, { origin: `http://${host}` });
+  assert.equal((await once(late, 'close'))[0], 4404, 'nothing is kept once they have left');
+});
+
+test('a host without that limit is never asked to move', async (t) => {
+  const { join } = await setup(t);
+  const me = await join();
+  me.tell(TALK);
+  await me.until('talking');
+  assert.ok(!me.got.some((m) => m.type === 'seat'));
 });

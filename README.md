@@ -6,16 +6,16 @@
 
 > "Aarav Sharma, class five, nahi, six. Papa ka naam Rakesh Sharma. Yeh form Ravi sir ko email kar do, no wait, Priya ma'am ko."
 
-**Try it: [halfsaid.onrender.com](https://halfsaid.onrender.com).** If nobody has used it for a while, the app takes up to a minute to wake up.
+**Try it: [halfsaid.onrender.com](https://halfsaid.onrender.com).**
 
 ![A school form and an email, filled in from one spoken sentence](public/preview.jpg)
 
 ## Try it in 60 seconds, no microphone needed
 
-1. Open [Fill a form](https://half-said.onrender.com/form) and press **Use a sample form**.
+1. Open [Fill a form](https://half-said-app.vercel.app/form) and press **Use a sample form**.
 2. Press **Try this example**. It types the sentence above, and more, at talking speed. Watch class 5 become 6, and Ravi sir become Priya ma'am.
 3. Tap a name with a red line to confirm its spelling. **Make the PDF** says what is still missing.
-4. Open [Letters](https://half-said.onrender.com/reply), pick **School leave**, then **Try this example**.
+4. Open [Letters](https://half-said-app.vercel.app/reply), pick **School leave**, then **Try this example**.
 5. Press **Another letter**, pick **I got a letter**, press **Use a sample letter**, then **Try this example**.
 
 Then press **Start talking** and say it your own way. Five people can talk at once. If more come, you wait for a turn.
